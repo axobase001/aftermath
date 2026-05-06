@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import hashlib
 import shutil
 import tempfile
 import zipfile
@@ -10,6 +11,8 @@ from xml.etree import ElementTree as ET
 from aftermath.converters.latex_to_omml import clone_element, latex_to_omml, omml_to_paragraph, wtag
 from aftermath.errors import ConversionError, DocxPatchError
 from aftermath.reports import empty_report, write_reports
+from aftermath import __version__
+from .source_map import SOURCE_MAP_PART, build_source_map
 from .reader import (
     NS,
     analyze_package,
@@ -40,9 +43,13 @@ def patch_docx(
     report_path: str | Path | None = None,
     keep_source_on_failure: bool = True,
     copy_if_noop: bool = False,
+    preserve_ole: bool = False,
+    target: str = "omml",
 ) -> dict:
     if mode != "latex-delimiters":
         raise DocxPatchError(f"unsupported patch mode: {mode}")
+    if target not in {"omml", "mathtype-compatible"}:
+        raise DocxPatchError(f"unsupported patch target: {target}")
     input_path = Path(input_path)
     output_path = Path(output_path)
     if not input_path.exists():
@@ -53,6 +60,8 @@ def patch_docx(
     tree, document_xml = read_document_xml(input_path)
     root = tree.getroot()
     report = empty_report(str(input_path), str(output_path))
+    report["target"] = target
+    report["preserve_ole"] = bool(preserve_ole)
     report["detected_omml_count_before"] = count_omml(root)
     report["omml_equations"] = report["detected_omml_count_before"]
 
@@ -80,7 +89,17 @@ def patch_docx(
 
     if modified:
         document_xml = ET.tostring(root, encoding="utf-8", xml_declaration=True)
-        write_docx_preserving_package(input_path, output_path, document_xml)
+        extra_entries = {}
+        if target == "mathtype-compatible":
+            extra_entries[SOURCE_MAP_PART] = build_source_map(
+                report["per_formula_records"],
+                version=__version__,
+                target_type=target,
+            )
+            report["source_map_part"] = SOURCE_MAP_PART
+            report["source_map_equation_count"] = report["converted_count"]
+            report["preview_generated"] = False
+        write_docx_preserving_package(input_path, output_path, document_xml, extra_entries=extra_entries)
         report["patch_action"] = "patched_document_xml_only"
         report["message"] = "patched placeholders; all other docx package parts preserved"
     else:
@@ -201,7 +220,7 @@ def patch_inline_paragraph(paragraph: ET.Element, match: re.Match, latex: str, m
     p.append(omath)
     if after:
         p.append(text_run(after))
-    mark_success(report, paragraph_index, latex, marker)
+    mark_success(report, paragraph_index, latex, marker, omath)
     return p
 
 
@@ -212,7 +231,7 @@ def convert_or_keep(template_paragraph: ET.Element, latex: str, marker: str, rep
         mark_failure(report, paragraph_index, latex, marker, str(exc))
         return None
     ppr = template_paragraph.find("w:pPr", NS)
-    mark_success(report, paragraph_index, latex, marker)
+    mark_success(report, paragraph_index, latex, marker, omath)
     return omml_to_paragraph(omath, ppr)
 
 
@@ -269,12 +288,16 @@ def current_item(report: dict, paragraph_index: int, latex: str) -> dict:
     raise RuntimeError("report item not found")
 
 
-def mark_success(report: dict, paragraph_index: int, latex: str, marker: str) -> None:
+def mark_success(report: dict, paragraph_index: int, latex: str, marker: str, omath: ET.Element | None = None) -> None:
     report["converted_count"] += 1
     report["converted"] += 1
     item = current_item(report, paragraph_index, latex)
     item["status"] = "converted"
     item["output_type"] = "omml"
+    item["equation_id"] = f"aftermath-eq-{item['index']:04d}"
+    if omath is not None:
+        data = ET.tostring(omath, encoding="utf-8")
+        item["generated_omml_hash"] = "sha256:" + hashlib.sha256(data).hexdigest()
 
 
 def mark_failure(report: dict, paragraph_index: int, latex: str, marker: str, error: str) -> None:
@@ -287,7 +310,12 @@ def mark_failure(report: dict, paragraph_index: int, latex: str, marker: str, er
     item["output_type"] = "kept_source"
 
 
-def write_docx_preserving_package(input_path: Path, output_path: Path, document_xml: bytes) -> None:
+def write_docx_preserving_package(
+    input_path: Path,
+    output_path: Path,
+    document_xml: bytes,
+    extra_entries: dict[str, bytes] | None = None,
+) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
     temp_file = tempfile.NamedTemporaryFile(
         prefix=f"{output_path.name}.",
@@ -301,8 +329,12 @@ def write_docx_preserving_package(input_path: Path, output_path: Path, document_
         with zipfile.ZipFile(input_path, "r") as source:
             with zipfile.ZipFile(temp_path, "w") as target:
                 for info in source.infolist():
+                    if extra_entries and info.filename in extra_entries:
+                        continue
                     data = document_xml if info.filename == "word/document.xml" else source.read(info.filename)
                     target.writestr(info, data)
+                for arcname, data in (extra_entries or {}).items():
+                    target.writestr(arcname, data)
         temp_path.replace(output_path)
     except Exception:
         if temp_path.exists():

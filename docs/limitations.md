@@ -25,6 +25,10 @@ AfterMath is a small compatibility layer, not a full MathType replacement.
 - Detection of existing OMML and OLE / MathType-like objects without modifying them.
 - OLE-safe no-op behavior for documents that contain no LaTeX placeholders.
 - Byte-for-byte no-op copying with `--copy-if-noop`.
+- MathType / OLE inventory reports.
+- Preview image extraction for manual review.
+- Best-effort OLE migration only through public source or user mapping.
+- Open `mathtype-compatible` generation through OMML plus source metadata.
 
 ## Conversion Philosophy
 

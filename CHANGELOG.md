@@ -2,6 +2,43 @@
 
 All notable changes to AfterMath are documented here.
 
+## v0.3.0 - Unreleased
+
+Open MathType-compatible generation.
+
+### Added
+
+- `aftermath patch --target mathtype-compatible` generates editable OMML plus AfterMath source metadata.
+- Added `word/customXml/aftermath_equations.xml` source maps for generated equations.
+- Added `aftermath extract-source` to recover source LaTeX from AfterMath source maps.
+- Added `aftermath roundtrip` to export recovered LaTeX as Markdown blocks.
+- Added source-map tests proving generated equations remain OMML and do not create OLE objects.
+
+### Safety
+
+- `mathtype-compatible` is not MathType OLE. It is OMML plus traceable open metadata.
+- Preview generation remains optional and must never be labeled as editable output.
+
+## v0.2.0 - Unreleased
+
+MathType backward compatibility layer.
+
+### Added
+
+- `aftermath inspect-mathtype` for MathType / OLE-aware inventory reports.
+- `aftermath inventory` for human-readable equation inventories.
+- `aftermath extract-preview` for preview image extraction.
+- `aftermath migrate-mathtype --to omml` for best-effort migration.
+- `aftermath patch --preserve-ole` as an explicit compatibility flag.
+- Mapping-file migration with `object_index,latex` CSV files.
+- Synthetic DOCX fixtures under `tests/fixtures/`.
+
+### Safety
+
+- Private MathType / OLE binary objects are preserved when no public equation source exists.
+- Migration reports explicitly say `private OLE binary; no public equation source found`.
+- Existing embeddings, relationships, media, and unknown package parts are preserved.
+
 ## v0.1.1 - 2026-05-07
 
 OLE-safe hotfix for legacy DOCX files.

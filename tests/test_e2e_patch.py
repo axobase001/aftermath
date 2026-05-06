@@ -9,7 +9,16 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from aftermath.docx import inspect_docx, patch_docx
+from aftermath.docx import (
+    build_mathtype_inventory,
+    extract_preview_images,
+    inspect_docx,
+    migrate_mathtype,
+    patch_docx,
+    write_roundtrip_markdown,
+    write_source_json,
+)
+from aftermath.docx.source_map import read_source_map
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
@@ -83,7 +92,7 @@ def make_ole_docx(path: Path, paragraphs: list[str], include_placeholder: bool =
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Default Extension="bin" ContentType="application/vnd.openxmlformats-officedocument.oleObject"/>
-  <Default Extension="emf" ContentType="image/x-emf"/>
+  <Default Extension="png" ContentType="image/png"/>
   <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
   <Override PartName="/customXml/item1.xml" ContentType="application/xml"/>
 </Types>
@@ -96,7 +105,7 @@ def make_ole_docx(path: Path, paragraphs: list[str], include_placeholder: bool =
     document_rels = """<?xml version="1.0" encoding="UTF-8"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rIdOle" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" Target="embeddings/oleObject1.bin"/>
-  <Relationship Id="rIdPreview" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.emf"/>
+  <Relationship Id="rIdPreview" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/>
 </Relationships>
 """
     with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -105,7 +114,7 @@ def make_ole_docx(path: Path, paragraphs: list[str], include_placeholder: bool =
         zf.writestr("word/document.xml", document)
         zf.writestr("word/_rels/document.xml.rels", document_rels)
         zf.writestr("word/embeddings/oleObject1.bin", b"dummy-ole-binary")
-        zf.writestr("word/media/image1.emf", b"dummy-preview-image")
+        zf.writestr("word/media/image1.png", b"\x89PNG\r\n\x1a\n")
         zf.writestr("customXml/item1.xml", "<root>keep me</root>")
 
 
@@ -346,6 +355,24 @@ class PatchE2ETest(unittest.TestCase):
         self.assertEqual(len(root.findall(f".//{{{O_NS}}}OLEObject")), 1)
         self.assertGreater(len(root.findall(f".//{{{M_NS}}}oMath")), 0)
 
+    def test_preserve_ole_patch_flag_keeps_embeddings_hash(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        input_docx = base / "mixed.docx"
+        output_docx = base / "out.docx"
+        make_ole_docx(input_docx, ["mixed"], include_placeholder=True)
+        with zipfile.ZipFile(input_docx, "r") as zf:
+            before = hashlib.sha256(zf.read("word/embeddings/oleObject1.bin")).hexdigest()
+
+        report = patch_docx(input_docx, output_docx, preserve_ole=True)
+
+        self.assertTrue(report["preserve_ole"])
+        self.assertEqual(report["converted_count"], 1)
+        with zipfile.ZipFile(output_docx, "r") as zf:
+            after = hashlib.sha256(zf.read("word/embeddings/oleObject1.bin")).hexdigest()
+        self.assertEqual(before, after)
+
     def test_inspect_reports_ole_and_mathtype_fields(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -363,6 +390,110 @@ class PatchE2ETest(unittest.TestCase):
         self.assertEqual(report["patch_safety_level"], "no_rewrite_recommended")
         saved = json.loads(report_json.read_text(encoding="utf-8"))
         self.assertTrue(saved["has_ole"])
+
+    def test_inspect_mathtype_inventory_records_objects(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        input_docx = base / "ole.docx"
+        make_ole_docx(input_docx, ["legacy equation object"], include_placeholder=False)
+
+        inventory = build_mathtype_inventory(input_docx)
+
+        self.assertEqual(inventory["ole_object_count"], 1)
+        self.assertEqual(inventory["mathtype_like_count"], 1)
+        self.assertEqual(inventory["preview_image_count"], 1)
+        self.assertEqual(inventory["nonrecoverable_private_ole_count"], 1)
+        self.assertEqual(inventory["objects"][0]["embedded_part_path"], "word/embeddings/oleObject1.bin")
+        self.assertEqual(inventory["objects"][0]["preview_image_path"], "word/media/image1.png")
+        self.assertEqual(inventory["objects"][0]["recommended_action"], "export_preview_for_manual_review")
+
+    def test_extract_preview_marks_preview_not_editable(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        input_docx = base / "ole.docx"
+        out_dir = base / "extracted"
+        make_ole_docx(input_docx, ["legacy equation object"], include_placeholder=False)
+
+        inventory = extract_preview_images(input_docx, out_dir)
+
+        self.assertTrue((out_dir / "equation_001.png").exists())
+        self.assertTrue((out_dir / "inventory.json").exists())
+        self.assertFalse(inventory["objects"][0]["preview_is_editable_equation"])
+
+    def test_migrate_mathtype_preserves_private_ole_without_mapping(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        input_docx = base / "ole.docx"
+        output_docx = base / "out.docx"
+        make_ole_docx(input_docx, ["legacy equation object"], include_placeholder=False)
+
+        report = migrate_mathtype(input_docx, output_docx)
+
+        self.assertEqual(report["migrated_count"], 0)
+        self.assertEqual(report["preserved_count"], 1)
+        self.assertEqual(sha256(input_docx), sha256(output_docx))
+        self.assertIn("private OLE binary", report["objects"][0]["error_message"])
+
+    def test_migrate_mathtype_mapping_converts_object_to_omml(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        input_docx = base / "ole.docx"
+        output_docx = base / "out.docx"
+        mapping = base / "equations.csv"
+        make_ole_docx(input_docx, ["legacy equation object"], include_placeholder=False)
+        mapping.write_text("object_index,latex\n1,E = mc^2\n", encoding="utf-8")
+
+        report = migrate_mathtype(input_docx, output_docx, mapping_path=mapping)
+
+        self.assertEqual(report["migrated_count"], 1)
+        root = read_document(output_docx)
+        self.assertGreater(len(root.findall(f".//{{{M_NS}}}oMath")), 0)
+        self.assertEqual(len(root.findall(f".//{{{O_NS}}}OLEObject")), 0)
+        with zipfile.ZipFile(output_docx, "r") as zf:
+            self.assertIn("word/embeddings/oleObject1.bin", zf.namelist())
+
+    def test_mathtype_compatible_target_writes_source_map(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        input_docx = base / "input.docx"
+        output_docx = base / "out.docx"
+        make_docx(input_docx, [r"$$E = mc^2$$"])
+
+        report = patch_docx(input_docx, output_docx, target="mathtype-compatible")
+
+        self.assertEqual(report["target"], "mathtype-compatible")
+        self.assertEqual(report["source_map_equation_count"], 1)
+        with zipfile.ZipFile(output_docx, "r") as zf:
+            self.assertIn("word/customXml/aftermath_equations.xml", zf.namelist())
+        records = read_source_map(output_docx)
+        self.assertEqual(records[0]["source_latex"], "E = mc^2")
+        self.assertEqual(records[0]["target_type"], "mathtype-compatible")
+        root = read_document(output_docx)
+        self.assertEqual(len(root.findall(f".//{{{O_NS}}}OLEObject")), 0)
+
+    def test_extract_source_and_roundtrip_recover_latex(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        input_docx = base / "input.docx"
+        output_docx = base / "out.docx"
+        source_json = base / "equations.json"
+        roundtrip_md = base / "recovered.md"
+        make_docx(input_docx, [r"$$\frac{a}{b}$$"])
+        patch_docx(input_docx, output_docx, target="mathtype-compatible")
+
+        payload = write_source_json(output_docx, source_json)
+        md_payload = write_roundtrip_markdown(output_docx, roundtrip_md)
+
+        self.assertEqual(payload["equation_count"], 1)
+        self.assertEqual(payload["equations"][0]["source_latex"], r"\frac{a}{b}")
+        self.assertEqual(md_payload["equation_count"], 1)
+        self.assertIn(r"\frac{a}{b}", roundtrip_md.read_text(encoding="utf-8"))
 
     def test_word_com_can_open_output_when_available(self):
         tmp, _, output, _, report = self.run_patch(["AfterMath demo", *DEMO_FORMULAS])

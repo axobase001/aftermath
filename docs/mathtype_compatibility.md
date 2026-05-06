@@ -16,13 +16,23 @@ Implemented behavior:
 - Patch only `word/document.xml` when placeholders exist.
 - Preserve relationships, embedded binary parts, media, custom XML, settings, themes, and unknown zip entries.
 
-## v0.2.0: MathType-Aware Compatibility Layer
+## Three Compatibility Layers
 
-Planned behavior:
+AfterMath supports legacy MathType documents in three layers:
 
-- `inspect` reports every suspected MathType / OLE object position.
+1. Preserve and inspect existing MathType / OLE objects.
+2. Generate open, editable, MathType-compatible equation packages based on OMML plus source metadata.
+3. Optionally use a locally installed official MathType bridge when an official/public interface is available.
+
+## v0.2.0: MathType Backward Compatibility
+
+Implemented behavior:
+
+- `inspect-mathtype` reports suspected MathType / OLE object positions.
+- `inventory` writes JSON / Markdown equation inventories.
 - Existing OLE objects and preview images are preserved during placeholder patching.
-- Preview images can be extracted for manual verification.
+- `extract-preview` exports preview images for manual verification.
+- `migrate-mathtype --to omml` supports user-provided mapping files.
 - Best-effort migration to OMML is attempted only from public sources:
   - existing OMML
   - alt text
@@ -30,7 +40,18 @@ Planned behavior:
   - accessible equation text if present
   - user-provided mapping files
 
-If AfterMath can only see private OLE binary data, migration must not run. The report should say: `private OLE binary; no public equation source found`.
+If AfterMath can only see private OLE binary data, migration does not run. The report says: `private OLE binary; no public equation source found`.
+
+## v0.3.0: MathType-Compatible Generation
+
+Implemented behavior:
+
+- `patch --target mathtype-compatible` generates editable OMML, not OLE.
+- AfterMath writes `word/customXml/aftermath_equations.xml`.
+- `extract-source` recovers source LaTeX from the source map.
+- `roundtrip` exports recovered LaTeX as Markdown.
+
+The target is a MathType-compatible package in the practical sense: Word can open the document, equations are editable, and source LaTeX is traceable. It is not a proprietary MathType object.
 
 ## Optional Official Bridge
 

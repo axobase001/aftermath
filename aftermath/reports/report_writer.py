@@ -32,8 +32,13 @@ def empty_report(input_path: str | None = None, output_path: str | None = None) 
         "has_mathtype_like": False,
         "patch_safety_level": "safe",
         "patch_action": None,
+        "target": "omml",
+        "preserve_ole": False,
         "message": None,
         "copied_input": False,
+        "source_map_part": None,
+        "source_map_equation_count": 0,
+        "preview_generated": False,
         "word_com_available": None,
         "word_com_opened": None,
         "omaths_count": None,
@@ -76,6 +81,7 @@ def write_markdown_report(report: dict[str, Any], path: str | Path) -> None:
         f"- Embedded binary parts: {report.get('embedded_binary_part_count', 0)}",
         f"- Patch safety level: {report.get('patch_safety_level')}",
         f"- Patch action: {report.get('patch_action')}",
+        f"- Target: {report.get('target')}",
         "",
     ]
     if report.get("message"):

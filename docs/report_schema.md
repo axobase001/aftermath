@@ -22,6 +22,9 @@ AfterMath writes JSON and Markdown reports for `patch` and `inspect`.
 - `has_mathtype_like`: Whether MathType-like markers are present.
 - `patch_safety_level`: `safe`, `cautious`, or `no_rewrite_recommended`.
 - `patch_action`: Action taken by `patch`, such as `patched_document_xml_only`, `noop_no_write`, `copied_noop`, or `copied_no_changes`.
+- `target`: Equation target, such as `omml` or `mathtype-compatible`.
+- `source_map_part`: Source map path when `target=mathtype-compatible`.
+- `source_map_equation_count`: Number of generated source-map records.
 - `message`: Human-readable summary of the action.
 - `copied_input`: Whether the output was copied from the input without patching.
 - `inline_shapes_count`: Optional Word COM count when `inspect --with-word-com` is used.

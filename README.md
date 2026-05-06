@@ -34,11 +34,13 @@ If a document contains OLE / MathType objects and no LaTeX placeholders, AfterMa
 - Inspect existing DOCX files for LaTeX placeholders, OMML equations, and OLE / MathType-like objects.
 - Detect embedded OLE binary parts and MathType-like `Equation.DSMT*` objects.
 - Avoid rewriting no-placeholder documents by default.
+- Inventory, preserve, preview-export, and best-effort migrate legacy MathType / OLE objects.
+- Generate `mathtype-compatible` outputs based on OMML plus source metadata.
 - Provide a minimal `convert` command for one-off LaTeX to OMML / MathML conversion.
 
 ## Install
 
-AfterMath v0.1.1 has no runtime dependency beyond Python 3.10+.
+AfterMath v0.3.0 has no runtime dependency beyond Python 3.10+.
 
 ```powershell
 cd C:\Users\PC\Desktop\AfterMath
@@ -111,6 +113,18 @@ Patch a DOCX:
 aftermath patch input.docx --out output.docx
 ```
 
+Patch while explicitly preserving legacy OLE objects:
+
+```powershell
+aftermath patch input.docx --out output.docx --preserve-ole
+```
+
+Generate open MathType-compatible output with source metadata:
+
+```powershell
+aftermath patch input.docx --out output.docx --target mathtype-compatible
+```
+
 If no placeholders are found, `patch` writes a report but does not create `output.docx` by default:
 
 ```text
@@ -146,6 +160,44 @@ On Windows, include optional Word COM counts:
 ```powershell
 aftermath inspect input.docx --report report.json --with-word-com
 ```
+
+Inspect MathType / OLE objects:
+
+```powershell
+aftermath inspect-mathtype input.docx --report inventory.json
+aftermath inventory input.docx --report inventory.md
+```
+
+Extract preview images for manual review:
+
+```powershell
+aftermath extract-preview input.docx --out-dir extracted/
+```
+
+Best-effort migrate only when public source is available:
+
+```powershell
+aftermath migrate-mathtype input.docx --out output.docx --to omml --mapping equations.csv
+```
+
+Recover source LaTeX from AfterMath source maps:
+
+```powershell
+aftermath extract-source input.docx --out equations.json
+aftermath roundtrip input.docx --out recovered_latex.md
+```
+
+## MathType Compatibility
+
+AfterMath supports legacy MathType documents in three layers:
+
+1. Preserve and inspect existing MathType/OLE objects.
+2. Generate open, editable, MathType-compatible equation packages based on OMML + source metadata.
+3. Optionally use a locally installed official MathType bridge when available.
+
+AfterMath does not reverse-engineer MathType private binary formats or generate fake proprietary OLE objects.
+
+AfterMath 的 MathType 兼容不是复刻私有黑盒，而是分三层：一是识别和保留历史 MathType/OLE 对象；二是生成基于 OMML 和源公式信息的开放兼容公式；三是在用户本机合法安装 MathType 且存在官方接口时，作为可选桥接生成真实 MathType 对象。
 
 ## Placeholder Forms
 
@@ -238,10 +290,12 @@ See [examples/README.md](examples/README.md) for demo instructions and report-re
 - [docs/limitations.md](docs/limitations.md): current boundaries.
 - [docs/report_schema.md](docs/report_schema.md): JSON report fields.
 - [docs/mathtype_compatibility.md](docs/mathtype_compatibility.md): OLE-safe handling and MathType compatibility roadmap.
+- [docs/source_map.md](docs/source_map.md): source metadata and roundtrip design.
+- [docs/official_adapter.md](docs/official_adapter.md): optional official MathType bridge rules.
 
 ## Current Limits
 
-AfterMath v0.1.1 does not support:
+AfterMath v0.3.0 does not support:
 
 - full LaTeX macro package compatibility
 - MathType private format parsing
