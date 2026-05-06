@@ -12,7 +12,7 @@ No macros. No OLE. No proprietary equation objects. No ritual clicking.
 
 AfterMath is an open-source bridge for escaping legacy equation workflows. It patches `.docx` files in batch by converting supported LaTeX placeholders into native Word OMML equations.
 
-The v0.1.0 goal is deliberately narrow: prove that users can keep writing formulas as LaTeX placeholders in Word documents, then batch-convert them into editable Word equations without MathType.
+The v0.1.x goal is deliberately narrow: prove that users can keep writing formulas as LaTeX placeholders in Word documents, then batch-convert them into editable Word equations without MathType.
 
 ## What It Is Not
 
@@ -22,6 +22,8 @@ AfterMath is not another MathType clone. It does not include MathType private fo
 
 Never corrupt the DOCX. If a formula cannot be converted safely, AfterMath keeps the original source text by default and records the failure in `report.json` / `report.md`.
 
+If a document contains OLE / MathType objects and no LaTeX placeholders, AfterMath does not rewrite it by default. Use `--copy-if-noop` only when you explicitly want a byte-for-byte output copy.
+
 ## Current Capability
 
 - Patch DOCX placeholders: `$$...$$`, `\[...\]`, and `{{eq: ...}}`.
@@ -30,11 +32,13 @@ Never corrupt the DOCX. If a formula cannot be converted safely, AfterMath keeps
 - Keep failed formulas as source text by default.
 - Generate JSON and Markdown diagnostic reports.
 - Inspect existing DOCX files for LaTeX placeholders, OMML equations, and OLE / MathType-like objects.
+- Detect embedded OLE binary parts and MathType-like `Equation.DSMT*` objects.
+- Avoid rewriting no-placeholder documents by default.
 - Provide a minimal `convert` command for one-off LaTeX to OMML / MathML conversion.
 
 ## Install
 
-AfterMath v0.1.0 has no runtime dependency beyond Python 3.10+.
+AfterMath v0.1.1 has no runtime dependency beyond Python 3.10+.
 
 ```powershell
 cd C:\Users\PC\Desktop\AfterMath
@@ -86,7 +90,7 @@ aftermath inspect examples/demo_20_formulas.docx --report examples/output/inspec
 py -m unittest discover -s tests -v
 ```
 
-On the v0.1.0 demo, Microsoft Word COM validation on Windows reported:
+On the demo document, Microsoft Word COM validation on Windows reported:
 
 ```text
 OMaths=20
@@ -107,6 +111,18 @@ Patch a DOCX:
 aftermath patch input.docx --out output.docx
 ```
 
+If no placeholders are found, `patch` writes a report but does not create `output.docx` by default:
+
+```text
+no placeholders found; document left unchanged
+```
+
+If you want a byte-for-byte no-op copy:
+
+```powershell
+aftermath patch input.docx --out output.docx --copy-if-noop
+```
+
 Write reports to an explicit path:
 
 ```powershell
@@ -125,9 +141,15 @@ Inspect without patching:
 aftermath inspect input.docx --report report.json
 ```
 
+On Windows, include optional Word COM counts:
+
+```powershell
+aftermath inspect input.docx --report report.json --with-word-com
+```
+
 ## Placeholder Forms
 
-AfterMath v0.1.0 scans these placeholder styles:
+AfterMath scans these placeholder styles:
 
 ```text
 $$
@@ -177,6 +199,13 @@ Important JSON fields:
 - `fallback_count`
 - `detected_omml_count_before`
 - `detected_ole_or_mathtype_like_count`
+- `ole_object_count`
+- `mathtype_like_count`
+- `embedded_binary_parts`
+- `has_ole`
+- `has_mathtype_like`
+- `patch_safety_level`
+- `patch_action`
 - `per_formula_records`
 
 Each formula record includes:
@@ -208,14 +237,18 @@ See [examples/README.md](examples/README.md) for demo instructions and report-re
 - [docs/design.md](docs/design.md): why OMML, no OLE, no macros, and DOCX patching first.
 - [docs/limitations.md](docs/limitations.md): current boundaries.
 - [docs/report_schema.md](docs/report_schema.md): JSON report fields.
+- [docs/mathtype_compatibility.md](docs/mathtype_compatibility.md): OLE-safe handling and MathType compatibility roadmap.
 
 ## Current Limits
 
-AfterMath v0.1.0 does not support:
+AfterMath v0.1.1 does not support:
 
 - full LaTeX macro package compatibility
 - MathType private format parsing
 - OLE equation generation
+- fake MathType OLE generation
+- guaranteed OMML to MathType conversion
+- proprietary object cloning
 - GUI editing
 - Microsoft Word plugin behavior
 - complex cross-reference repair
@@ -227,14 +260,18 @@ Current support is focused on:
 - editable Word equations
 - source-preserving failures
 - diagnostic reports
+- safe patching of DOCX files that contain legacy MathType / OLE objects
+- detection and reporting of MathType / OLE objects
 
 ## Roadmap
 
 - Better coverage of common LaTeX structures.
 - Optional SVG / PNG fallback clearly marked in reports.
-- Stronger MathType / OLE detection without modifying private objects.
+- v0.2.0 MathType compatibility layer: stronger detection, preview extraction, and best-effort migration only when public equation source exists.
 - Directory batch mode.
 - Cross-reference preservation helpers.
+
+Open formats first. Legacy objects preserved, not worshipped.
 
 ## License
 

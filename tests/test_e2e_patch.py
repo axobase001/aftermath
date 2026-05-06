@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import subprocess
 import tempfile
 import unittest
@@ -8,11 +9,13 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from aftermath.docx import patch_docx
+from aftermath.docx import inspect_docx, patch_docx
 
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 M_NS = "http://schemas.openxmlformats.org/officeDocument/2006/math"
 O_NS = "urn:schemas-microsoft-com:office:office"
+R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+V_NS = "urn:schemas-microsoft-com:vml"
 
 
 def wtag(name: str) -> str:
@@ -50,6 +53,62 @@ def make_docx(path: Path, paragraphs: list[str]) -> None:
         zf.writestr("word/document.xml", document)
 
 
+def make_ole_docx(path: Path, paragraphs: list[str], include_placeholder: bool = False) -> None:
+    text_body = "\n".join(
+        f"<w:p><w:r><w:t>{escape_xml(text)}</w:t></w:r></w:p>"
+        for text in paragraphs
+    )
+    formula_paragraph = '<w:p><w:r><w:t>$$E = mc^2$$</w:t></w:r></w:p>' if include_placeholder else ""
+    document = f"""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="{W_NS}" xmlns:m="{M_NS}" xmlns:o="{O_NS}" xmlns:r="{R_NS}" xmlns:v="{V_NS}">
+  <w:body>
+    {text_body}
+    {formula_paragraph}
+    <w:p>
+      <w:r>
+        <w:object>
+          <v:shape id="_x0000_i1025" type="#_x0000_t75">
+            <v:imagedata r:id="rIdPreview" o:title=""/>
+          </v:shape>
+          <o:OLEObject Type="Embed" ProgID="Equation.DSMT4" ShapeID="_x0000_i1025" DrawAspect="Content" ObjectID="_123456" r:id="rIdOle"/>
+        </w:object>
+      </w:r>
+    </w:p>
+    <w:sectPr/>
+  </w:body>
+</w:document>
+"""
+    content_types = """<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Default Extension="bin" ContentType="application/vnd.openxmlformats-officedocument.oleObject"/>
+  <Default Extension="emf" ContentType="image/x-emf"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+  <Override PartName="/customXml/item1.xml" ContentType="application/xml"/>
+</Types>
+"""
+    root_rels = """<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>
+"""
+    document_rels = """<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rIdOle" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject" Target="embeddings/oleObject1.bin"/>
+  <Relationship Id="rIdPreview" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.emf"/>
+</Relationships>
+"""
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", content_types)
+        zf.writestr("_rels/.rels", root_rels)
+        zf.writestr("word/document.xml", document)
+        zf.writestr("word/_rels/document.xml.rels", document_rels)
+        zf.writestr("word/embeddings/oleObject1.bin", b"dummy-ole-binary")
+        zf.writestr("word/media/image1.emf", b"dummy-preview-image")
+        zf.writestr("customXml/item1.xml", "<root>keep me</root>")
+
+
 def escape_xml(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
@@ -63,6 +122,10 @@ def read_document(path: Path) -> ET.Element:
 def document_text(path: Path) -> str:
     root = read_document(path)
     return "".join(t.text or "" for t in root.findall(f".//{wtag('t')}"))
+
+
+def sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 DEMO_FORMULAS = [
@@ -216,6 +279,90 @@ class PatchE2ETest(unittest.TestCase):
         )
         self.assertNotEqual(result.returncode, 0)
         self.assertTrue(output_docx.exists())
+
+    def test_no_placeholder_ole_docx_is_not_rewritten_by_default(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        input_docx = base / "ole.docx"
+        output_docx = base / "out.docx"
+        report_json = base / "report.json"
+        make_ole_docx(input_docx, ["legacy equation object"], include_placeholder=False)
+        before_hash = sha256(input_docx)
+
+        report = patch_docx(input_docx, output_docx, report_path=report_json)
+
+        self.assertFalse(output_docx.exists())
+        self.assertEqual(before_hash, sha256(input_docx))
+        self.assertEqual(report["total_latex_blocks"], 0)
+        self.assertEqual(report["patch_action"], "noop_no_write")
+        self.assertEqual(report["patch_safety_level"], "no_rewrite_recommended")
+        self.assertTrue(report["has_ole"])
+        self.assertTrue(report["has_mathtype_like"])
+        self.assertEqual(report["ole_object_count"], 1)
+        self.assertEqual(report["mathtype_like_count"], 1)
+        saved = json.loads(report_json.read_text(encoding="utf-8"))
+        self.assertIsNone(saved["output_path"])
+
+    def test_copy_if_noop_is_byte_for_byte_identical(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        input_docx = base / "ole.docx"
+        output_docx = base / "copy.docx"
+        make_ole_docx(input_docx, ["legacy equation object"], include_placeholder=False)
+
+        report = patch_docx(input_docx, output_docx, copy_if_noop=True)
+
+        self.assertTrue(output_docx.exists())
+        self.assertEqual(sha256(input_docx), sha256(output_docx))
+        self.assertEqual(report["patch_action"], "copied_noop")
+        self.assertTrue(report["copied_input"])
+
+    def test_ole_parts_and_relationships_survive_safe_patch(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        input_docx = base / "ole_with_placeholder.docx"
+        output_docx = base / "out.docx"
+        make_ole_docx(input_docx, ["before"], include_placeholder=True)
+        with zipfile.ZipFile(input_docx, "r") as zf:
+            original_embedding = zf.read("word/embeddings/oleObject1.bin")
+            original_rels = zf.read("word/_rels/document.xml.rels")
+            original_custom_xml = zf.read("customXml/item1.xml")
+
+        report = patch_docx(input_docx, output_docx)
+
+        self.assertEqual(report["converted_count"], 1)
+        self.assertEqual(report["patch_action"], "patched_document_xml_only")
+        with zipfile.ZipFile(output_docx, "r") as zf:
+            self.assertIn("word/embeddings/oleObject1.bin", zf.namelist())
+            self.assertIn("word/_rels/document.xml.rels", zf.namelist())
+            self.assertIn("customXml/item1.xml", zf.namelist())
+            self.assertEqual(original_embedding, zf.read("word/embeddings/oleObject1.bin"))
+            self.assertEqual(original_rels, zf.read("word/_rels/document.xml.rels"))
+            self.assertEqual(original_custom_xml, zf.read("customXml/item1.xml"))
+        root = read_document(output_docx)
+        self.assertEqual(len(root.findall(f".//{{{O_NS}}}OLEObject")), 1)
+        self.assertGreater(len(root.findall(f".//{{{M_NS}}}oMath")), 0)
+
+    def test_inspect_reports_ole_and_mathtype_fields(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        base = Path(tmp.name)
+        input_docx = base / "ole.docx"
+        report_json = base / "inspect.json"
+        make_ole_docx(input_docx, ["legacy equation object"], include_placeholder=False)
+
+        report = inspect_docx(input_docx, report_path=report_json)
+
+        self.assertEqual(report["ole_object_count"], 1)
+        self.assertEqual(report["mathtype_like_count"], 1)
+        self.assertEqual(report["embedded_binary_parts"], ["word/embeddings/oleObject1.bin"])
+        self.assertEqual(report["ole_relationship_count"], 1)
+        self.assertEqual(report["patch_safety_level"], "no_rewrite_recommended")
+        saved = json.loads(report_json.read_text(encoding="utf-8"))
+        self.assertTrue(saved["has_ole"])
 
     def test_word_com_can_open_output_when_available(self):
         tmp, _, output, _, report = self.run_patch(["AfterMath demo", *DEMO_FORMULAS])

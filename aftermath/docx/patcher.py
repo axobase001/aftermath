@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import tempfile
 import zipfile
 from pathlib import Path
@@ -9,10 +10,21 @@ from xml.etree import ElementTree as ET
 from aftermath.converters.latex_to_omml import clone_element, latex_to_omml, omml_to_paragraph, wtag
 from aftermath.errors import ConversionError, DocxPatchError
 from aftermath.reports import empty_report, write_reports
-from .reader import NS, count_ole_objects, count_omml, paragraph_text
+from .reader import (
+    NS,
+    analyze_package,
+    count_omml,
+    enrich_report_with_package_analysis,
+    paragraph_text,
+    read_document_xml,
+    scan_latex_placeholders,
+)
 
 ET.register_namespace("w", NS["w"])
 ET.register_namespace("m", NS["m"])
+ET.register_namespace("o", NS["o"])
+ET.register_namespace("r", NS["r"])
+ET.register_namespace("v", NS["v"])
 
 INLINE_PATTERNS = [
     ("double-dollar", re.compile(r"\$\$(.+?)\$\$", re.DOTALL)),
@@ -27,6 +39,7 @@ def patch_docx(
     mode: str = "latex-delimiters",
     report_path: str | Path | None = None,
     keep_source_on_failure: bool = True,
+    copy_if_noop: bool = False,
 ) -> dict:
     if mode != "latex-delimiters":
         raise DocxPatchError(f"unsupported patch mode: {mode}")
@@ -34,34 +47,58 @@ def patch_docx(
     output_path = Path(output_path)
     if not input_path.exists():
         raise DocxPatchError(f"input DOCX not found: {input_path}")
+    if input_path.resolve() == output_path.resolve():
+        raise DocxPatchError("output path must be different from input path")
 
-    with tempfile.TemporaryDirectory(prefix="aftermath-docx-") as tmp:
-        tmp_path = Path(tmp)
-        with zipfile.ZipFile(input_path, "r") as zf:
-            zf.extractall(tmp_path)
+    tree, document_xml = read_document_xml(input_path)
+    root = tree.getroot()
+    report = empty_report(str(input_path), str(output_path))
+    report["detected_omml_count_before"] = count_omml(root)
+    report["omml_equations"] = report["detected_omml_count_before"]
 
-        document_path = tmp_path / "word" / "document.xml"
-        tree = ET.parse(document_path)
-        root = tree.getroot()
-        report = empty_report(str(input_path), str(output_path))
-        set_detected_counts(report, count_omml(root), count_ole_objects(root))
+    placeholders, placeholder_counts = scan_latex_placeholders(root)
+    report["placeholder_counts"] = placeholder_counts
+    analysis = analyze_package(input_path, root=root, document_xml=document_xml)
+    enrich_report_with_package_analysis(report, analysis, len(placeholders))
 
-        body = root.find("w:body", NS)
-        if body is None:
-            raise DocxPatchError("word/document.xml has no body")
-        patch_body(body, report, keep_source_on_failure=keep_source_on_failure)
+    if not placeholders:
+        report["output_path"] = str(output_path) if copy_if_noop else None
+        report["output"] = report["output_path"]
+        report["patch_action"] = "copied_noop" if copy_if_noop else "noop_no_write"
+        report["copied_input"] = bool(copy_if_noop)
+        report["message"] = "no placeholders found; document left unchanged"
+        if copy_if_noop:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(input_path, output_path)
+        write_reports(report, report_path)
+        return report
 
-        tree.write(document_path, encoding="utf-8", xml_declaration=True)
-        write_docx_from_dir(tmp_path, output_path)
+    body = root.find("w:body", NS)
+    if body is None:
+        raise DocxPatchError("word/document.xml has no body")
+    modified = patch_body(body, report, keep_source_on_failure=keep_source_on_failure)
+
+    if modified:
+        document_xml = ET.tostring(root, encoding="utf-8", xml_declaration=True)
+        write_docx_preserving_package(input_path, output_path, document_xml)
+        report["patch_action"] = "patched_document_xml_only"
+        report["message"] = "patched placeholders; all other docx package parts preserved"
+    else:
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(input_path, output_path)
+        report["patch_action"] = "copied_no_changes"
+        report["copied_input"] = True
+        report["message"] = "placeholders found but no XML changes were made; copied original document"
 
     write_reports(report, report_path)
     return report
 
 
-def patch_body(body: ET.Element, report: dict, keep_source_on_failure: bool = True) -> None:
+def patch_body(body: ET.Element, report: dict, keep_source_on_failure: bool = True) -> bool:
     children = list(body)
     i = 0
     paragraph_index = 0
+    modified = False
     while i < len(children):
         child = children[i]
         if child.tag != wtag("p"):
@@ -81,11 +118,13 @@ def patch_body(body: ET.Element, report: dict, keep_source_on_failure: bool = Tr
                     replacements.append(paragraph_from_text(suffix))
                 replace_children(body, children[start:end + 1], replacements)
                 children = list(body)
+                modified = True
                 i = start + 1
                 continue
             if not keep_source_on_failure:
                 replace_children(body, children[start:end + 1], [failure_paragraph(latex)])
                 children = list(body)
+                modified = True
                 i = start + 1
                 continue
             i = end + 1
@@ -100,10 +139,13 @@ def patch_body(body: ET.Element, report: dict, keep_source_on_failure: bool = Tr
             if patched is not None:
                 replace_children(body, [child], [patched])
                 children = list(body)
+                modified = True
             elif not keep_source_on_failure:
                 replace_children(body, [child], [failure_paragraph(latex)])
                 children = list(body)
+                modified = True
         i += 1
+    return modified
 
 
 def find_inline_formula(text: str):
@@ -245,18 +287,24 @@ def mark_failure(report: dict, paragraph_index: int, latex: str, marker: str, er
     item["output_type"] = "kept_source"
 
 
-def set_detected_counts(report: dict, omml_count: int, ole_count: int) -> None:
-    report["detected_omml_count_before"] = omml_count
-    report["detected_ole_or_mathtype_like_count"] = ole_count
-    report["omml_equations"] = omml_count
-    report["ole_objects"] = ole_count
-
-
-def write_docx_from_dir(root_dir: Path, output_path: Path) -> None:
+def write_docx_preserving_package(input_path: Path, output_path: Path, document_xml: bytes) -> None:
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    if output_path.exists():
-        output_path.unlink()
-    with zipfile.ZipFile(output_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for path in root_dir.rglob("*"):
-            if path.is_file():
-                zf.write(path, path.relative_to(root_dir).as_posix())
+    temp_file = tempfile.NamedTemporaryFile(
+        prefix=f"{output_path.name}.",
+        suffix=".tmp",
+        dir=output_path.parent,
+        delete=False,
+    )
+    temp_path = Path(temp_file.name)
+    temp_file.close()
+    try:
+        with zipfile.ZipFile(input_path, "r") as source:
+            with zipfile.ZipFile(temp_path, "w") as target:
+                for info in source.infolist():
+                    data = document_xml if info.filename == "word/document.xml" else source.read(info.filename)
+                    target.writestr(info, data)
+        temp_path.replace(output_path)
+    except Exception:
+        if temp_path.exists():
+            temp_path.unlink()
+        raise

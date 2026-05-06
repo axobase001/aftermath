@@ -8,10 +8,17 @@ import zipfile
 from pathlib import Path
 
 NAME = "aftermath"
+ROOT = Path(__file__).resolve().parent
 VERSION = "0.1.0"
 SUMMARY = "Open-source bridge for converting LaTeX/MathML into editable Word equations."
+
+pyproject = ROOT / "pyproject.toml"
+if pyproject.exists():
+    match = re.search(r'^version\s*=\s*"([^"]+)"', pyproject.read_text(encoding="utf-8"), re.MULTILINE)
+    if match:
+        VERSION = match.group(1)
+
 DIST_INFO = f"{NAME}-{VERSION}.dist-info"
-ROOT = Path(__file__).resolve().parent
 
 
 def get_requires_for_build_wheel(config_settings=None):

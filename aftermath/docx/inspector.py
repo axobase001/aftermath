@@ -1,52 +1,53 @@
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
-from aftermath.reports import empty_report, write_reports
 from aftermath.errors import DocxPatchError
-from .reader import count_ole_objects, count_omml, direct_body_paragraphs, paragraph_text, read_document_xml
+from aftermath.reports import empty_report, write_reports
+from .reader import (
+    analyze_package,
+    count_omml,
+    enrich_report_with_package_analysis,
+    read_document_xml,
+    scan_latex_placeholders,
+    try_word_com_counts,
+)
 
-PATTERNS = [
-    re.compile(r"\$\$(.+?)\$\$", re.DOTALL),
-    re.compile(r"\\\[(.+?)\\\]", re.DOTALL),
-    re.compile(r"\{\{eq:\s*(.+)\s*\}\}", re.DOTALL),
-]
 
-
-def inspect_docx(input_path: str | Path, report_path: str | Path | None = None) -> dict:
+def inspect_docx(input_path: str | Path, report_path: str | Path | None = None, with_word_com: bool = False) -> dict:
     input_path = Path(input_path)
     if not input_path.exists():
         raise DocxPatchError(f"input DOCX not found: {input_path}")
-    tree, _ = read_document_xml(input_path)
+    tree, document_xml = read_document_xml(input_path)
     root = tree.getroot()
     report = empty_report(str(input_path), None)
     omml_count = count_omml(root)
-    ole_count = count_ole_objects(root)
     report["detected_omml_count_before"] = omml_count
-    report["detected_ole_or_mathtype_like_count"] = ole_count
     report["omml_equations"] = omml_count
-    report["ole_objects"] = ole_count
 
-    for idx, paragraph in enumerate(direct_body_paragraphs(root), start=1):
-        text = paragraph_text(paragraph)
-        for delimiter_index, pattern in enumerate(PATTERNS):
-            for match in pattern.finditer(text):
-                report["total_latex_blocks"] += 1
-                report["latex_blocks"] += 1
-                delimiter_type = ["double-dollar", "bracket", "eq-tag"][delimiter_index]
-                report["per_formula_records"].append({
-                    "index": report["total_latex_blocks"],
-                    "delimiter_type": delimiter_type,
-                    "source_latex": match.group(1).strip(),
-                    "status": "detected",
-                    "error_message": None,
-                    "paragraph_index": idx,
-                    "output_type": None,
-                    # P0 aliases.
-                    "latex": match.group(1).strip(),
-                    "marker": delimiter_type,
-                })
+    placeholders, placeholder_counts = scan_latex_placeholders(root)
+    report["placeholder_counts"] = placeholder_counts
+    for item in placeholders:
+        report["total_latex_blocks"] += 1
+        report["latex_blocks"] += 1
+        report["per_formula_records"].append({
+            "index": report["total_latex_blocks"],
+            "delimiter_type": item["delimiter_type"],
+            "source_latex": item["source_latex"],
+            "status": "detected",
+            "error_message": None,
+            "paragraph_index": item["paragraph_index"],
+            "output_type": None,
+            # P0 aliases.
+            "latex": item["source_latex"],
+            "marker": item["delimiter_type"],
+        })
+
+    analysis = analyze_package(input_path, root=root, document_xml=document_xml)
+    enrich_report_with_package_analysis(report, analysis, report["total_latex_blocks"])
+
+    if with_word_com:
+        report.update(try_word_com_counts(input_path))
 
     write_reports(report, report_path)
     return report

@@ -1,12 +1,14 @@
 # Limitations
 
-AfterMath v0.1.0 is a small compatibility layer, not a full MathType replacement.
+AfterMath is a small compatibility layer, not a full MathType replacement.
 
 ## Not Supported
 
 - Full LaTeX macro package compatibility.
 - MathType private format parsing.
 - OLE equation generation.
+- Guaranteed OMML to MathType conversion.
+- Proprietary object cloning.
 - A GUI formula editor.
 - A Microsoft Word plugin.
 - Complex automatic cross-reference repair.
@@ -21,6 +23,8 @@ AfterMath v0.1.0 is a small compatibility layer, not a full MathType replacement
 - Failure-preserving patch behavior: unsupported formulas are kept as source by default.
 - JSON and Markdown diagnostic reports.
 - Detection of existing OMML and OLE / MathType-like objects without modifying them.
+- OLE-safe no-op behavior for documents that contain no LaTeX placeholders.
+- Byte-for-byte no-op copying with `--copy-if-noop`.
 
 ## Conversion Philosophy
 

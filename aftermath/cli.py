@@ -44,6 +44,11 @@ def build_parser() -> argparse.ArgumentParser:
     patch.add_argument("--report", help="Report JSON path. Defaults to <out>.report.json.")
     patch.add_argument("--strict", action="store_true", help="Return a non-zero exit code if any formula fails.")
     patch.add_argument(
+        "--copy-if-noop",
+        action="store_true",
+        help="If no placeholders are found, byte-for-byte copy input to --out instead of leaving it unchanged.",
+    )
+    patch.add_argument(
         "--keep-source-on-failure",
         action=argparse.BooleanOptionalAction,
         default=True,
@@ -53,6 +58,11 @@ def build_parser() -> argparse.ArgumentParser:
     inspect = sub.add_parser("inspect", help="Inspect a DOCX file for equations and placeholders.")
     inspect.add_argument("input", help="Input .docx path.")
     inspect.add_argument("--report", required=True, help="Report JSON path.")
+    inspect.add_argument(
+        "--with-word-com",
+        action="store_true",
+        help="On Windows, try to open Word through COM and include OMaths / InlineShapes counts.",
+    )
 
     return parser
 
@@ -75,13 +85,16 @@ def cmd_patch(args: argparse.Namespace) -> int:
         mode=args.mode,
         report_path=report_path,
         keep_source_on_failure=args.keep_source_on_failure,
+        copy_if_noop=args.copy_if_noop,
     )
     print(json.dumps({
-        "output": args.out,
+        "output": report.get("output_path"),
         "report": str(report_path),
         "total_latex_blocks": report["total_latex_blocks"],
         "converted_count": report["converted_count"],
         "failed_count": report["failed_count"],
+        "patch_action": report.get("patch_action"),
+        "message": report.get("message"),
     }, ensure_ascii=False))
     if args.strict and report["failed_count"]:
         return 1
@@ -89,12 +102,15 @@ def cmd_patch(args: argparse.Namespace) -> int:
 
 
 def cmd_inspect(args: argparse.Namespace) -> int:
-    report = inspect_docx(args.input, report_path=args.report)
+    report = inspect_docx(args.input, report_path=args.report, with_word_com=args.with_word_com)
     print(json.dumps({
         "report": args.report,
         "total_latex_blocks": report["total_latex_blocks"],
         "detected_omml_count_before": report["detected_omml_count_before"],
         "detected_ole_or_mathtype_like_count": report["detected_ole_or_mathtype_like_count"],
+        "has_ole": report["has_ole"],
+        "has_mathtype_like": report["has_mathtype_like"],
+        "patch_safety_level": report["patch_safety_level"],
     }, ensure_ascii=False))
     return 0
 

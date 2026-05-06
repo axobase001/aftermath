@@ -16,6 +16,31 @@ def empty_report(input_path: str | None = None, output_path: str | None = None) 
         "fallback_count": 0,
         "detected_omml_count_before": 0,
         "detected_ole_or_mathtype_like_count": 0,
+        "placeholder_counts": {
+            "double-dollar": 0,
+            "bracket": 0,
+            "eq-tag": 0,
+        },
+        "ole_object_count": 0,
+        "mathtype_like_count": 0,
+        "embedded_binary_parts": [],
+        "embedded_binary_part_count": 0,
+        "ole_relationship_count": 0,
+        "ole_relationships": [],
+        "w_object_count": 0,
+        "has_ole": False,
+        "has_mathtype_like": False,
+        "patch_safety_level": "safe",
+        "patch_action": None,
+        "message": None,
+        "copied_input": False,
+        "word_com_available": None,
+        "word_com_opened": None,
+        "omaths_count": None,
+        "inline_shapes_count": None,
+        "shapes_count": None,
+        "word_com_error": None,
+        "ole_objects_detail": [],
         "per_formula_records": records,
         # Backward-compatible aliases for P0 reports/tests.
         "input": input_path,
@@ -48,10 +73,19 @@ def write_markdown_report(report: dict[str, Any], path: str | Path) -> None:
         f"- Fallback outputs: {report.get('fallback_count', 0)}",
         f"- Existing OMML equations before patch: {report.get('detected_omml_count_before', 0)}",
         f"- OLE / MathType-like objects detected: {report.get('detected_ole_or_mathtype_like_count', 0)}",
-        "",
-        "## Formula Records",
+        f"- Embedded binary parts: {report.get('embedded_binary_part_count', 0)}",
+        f"- Patch safety level: {report.get('patch_safety_level')}",
+        f"- Patch action: {report.get('patch_action')}",
         "",
     ]
+    if report.get("message"):
+        lines.extend(["## Message", "", str(report["message"]), ""])
+    if report.get("embedded_binary_parts"):
+        lines.extend(["## Embedded Binary Parts", ""])
+        for part in report["embedded_binary_parts"]:
+            lines.append(f"- `{part}`")
+        lines.append("")
+    lines.extend(["## Formula Records", ""])
     for item in report.get("per_formula_records", []):
         status = item.get("status", "unknown")
         formula = item.get("source_latex", "")
