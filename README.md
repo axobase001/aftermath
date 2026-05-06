@@ -12,7 +12,9 @@ No macros. No OLE. No proprietary equation objects. No ritual clicking.
 
 AfterMath is an open-source bridge for escaping legacy equation workflows. It patches `.docx` files in batch by converting supported LaTeX placeholders into native Word OMML equations.
 
-The v0.1.x goal is deliberately narrow: prove that users can keep writing formulas as LaTeX placeholders in Word documents, then batch-convert them into editable Word equations without MathType.
+AfterMath v0.3.0 supports MathType-compatible workflows through inspection, preservation, best-effort migration, and open OMML + source-map generation. It does not reverse-engineer MathType private binaries or generate fake proprietary OLE objects.
+
+AfterMath 支持 MathType 兼容工作流，包括检测、保留、预览导出、有限迁移，以及基于 OMML + source map 的开放兼容公式生成。它不逆向 MathType 私有二进制格式，也不伪造专有 OLE 对象。
 
 ## What It Is Not
 
@@ -43,7 +45,7 @@ If a document contains OLE / MathType objects and no LaTeX placeholders, AfterMa
 AfterMath v0.3.0 has no runtime dependency beyond Python 3.10+.
 
 ```powershell
-cd C:\Users\PC\Desktop\AfterMath
+cd AfterMath
 py -m pip install -e .
 aftermath --help
 ```
@@ -174,11 +176,15 @@ Extract preview images for manual review:
 aftermath extract-preview input.docx --out-dir extracted/
 ```
 
+Preview images are evidence for manual review only. They are not editable equations and are never reported as successful editable conversions.
+
 Best-effort migrate only when public source is available:
 
 ```powershell
 aftermath migrate-mathtype input.docx --out output.docx --to omml --mapping equations.csv
 ```
+
+Mapping files use `object_index,latex` columns. If an object only contains private OLE binary data and no mapping/public source is available, AfterMath preserves it and reports `private OLE binary; no public equation source found`.
 
 Recover source LaTeX from AfterMath source maps:
 
@@ -197,7 +203,9 @@ AfterMath supports legacy MathType documents in three layers:
 
 AfterMath does not reverse-engineer MathType private binary formats or generate fake proprietary OLE objects.
 
-AfterMath 的 MathType 兼容不是复刻私有黑盒，而是分三层：一是识别和保留历史 MathType/OLE 对象；二是生成基于 OMML 和源公式信息的开放兼容公式；三是在用户本机合法安装 MathType 且存在官方接口时，作为可选桥接生成真实 MathType 对象。
+The official MathType adapter is roadmap/design documentation only in v0.3.0. It is not implemented in this release.
+
+AfterMath 的 MathType 兼容不是复刻私有黑盒，而是分三层：一是识别和保留历史 MathType/OLE 对象；二是生成基于 OMML 和源公式信息的开放兼容公式；三是在用户本机合法安装 MathType 且存在官方接口时，作为未来可选桥接生成真实 MathType 对象。v0.3.0 只包含官方桥接的设计文档，尚未实现该适配器。
 
 ## Placeholder Forms
 
@@ -284,6 +292,8 @@ Example documents live in [examples/](examples/):
 
 See [examples/README.md](examples/README.md) for demo instructions and report-reading notes.
 
+Synthetic regression fixtures live in `tests/fixtures/`. These DOCX files are generated test fixtures, not real thesis, client, or production documents.
+
 ## Documentation
 
 - [docs/design.md](docs/design.md): why OMML, no OLE, no macros, and DOCX patching first.
@@ -321,7 +331,7 @@ Current support is focused on:
 
 - Better coverage of common LaTeX structures.
 - Optional SVG / PNG fallback clearly marked in reports.
-- v0.2.0 MathType compatibility layer: stronger detection, preview extraction, and best-effort migration only when public equation source exists.
+- Optional official MathType adapter, only through a user-installed official/public interface.
 - Directory batch mode.
 - Cross-reference preservation helpers.
 
