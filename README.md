@@ -1,0 +1,241 @@
+# AfterMath
+
+AfterMath converts LaTeX placeholders inside .docx files into editable Word OMML equations — without MathType, OLE objects, VBA macros, or manual clicking.
+
+AfterMath 可以把 .docx 里的 LaTeX 公式占位符批量转换成 Word 原生可编辑公式，不需要 MathType、不生成 OLE、不使用宏，也不需要手动点击。
+
+No macros. No OLE. No proprietary equation objects. No ritual clicking.
+
+不用宏，不生成 OLE，不依赖私有公式对象，不要求用户在 Word 里做巫术操作。
+
+## What It Is
+
+AfterMath is an open-source bridge for escaping legacy equation workflows. It patches `.docx` files in batch by converting supported LaTeX placeholders into native Word OMML equations.
+
+The v0.1.0 goal is deliberately narrow: prove that users can keep writing formulas as LaTeX placeholders in Word documents, then batch-convert them into editable Word equations without MathType.
+
+## What It Is Not
+
+AfterMath is not another MathType clone. It does not include MathType private format parsing, does not generate OLE equation objects, does not run VBA macros, and does not depend on MathType being installed.
+
+## Safety Principle
+
+Never corrupt the DOCX. If a formula cannot be converted safely, AfterMath keeps the original source text by default and records the failure in `report.json` / `report.md`.
+
+## Current Capability
+
+- Patch DOCX placeholders: `$$...$$`, `\[...\]`, and `{{eq: ...}}`.
+- Convert a practical subset of LaTeX into editable Word OMML.
+- Preserve ordinary text, paragraphs, headings, lists, and common equation-number paragraphs.
+- Keep failed formulas as source text by default.
+- Generate JSON and Markdown diagnostic reports.
+- Inspect existing DOCX files for LaTeX placeholders, OMML equations, and OLE / MathType-like objects.
+- Provide a minimal `convert` command for one-off LaTeX to OMML / MathML conversion.
+
+## Install
+
+AfterMath v0.1.0 has no runtime dependency beyond Python 3.10+.
+
+```powershell
+cd C:\Users\PC\Desktop\AfterMath
+py -m pip install -e .
+aftermath --help
+```
+
+Windows fallback launchers are included:
+
+```powershell
+.\aftermath.cmd --help
+.\aftermath.ps1 --help
+```
+
+If Windows Store Python hangs inside `pip` because of a local WMI issue, run:
+
+```powershell
+py tools\install_windows_pip_wmi_guard.py
+py -m pip install -e .
+```
+
+The guard only disables Python's fragile WMI platform probe in user-site startup so `pip` can finish; it is not required on normal Python installations.
+
+## Quick Start
+
+Patch the 20-formula demo:
+
+```powershell
+aftermath patch examples/demo_20_formulas.docx --out examples/output/demo_20_formulas.out.docx
+```
+
+Expected summary:
+
+```json
+{"total_latex_blocks": 20, "converted_count": 20, "failed_count": 0}
+```
+
+Open `examples/output/demo_20_formulas.out.docx` in Microsoft Word. The formulas should be native editable Word equations, not images.
+
+## Smoke Test Commands
+
+Run these from the repository root:
+
+```powershell
+py -m pip install -e .
+aftermath --help
+aftermath patch examples/demo_20_formulas.docx --out examples/output/demo_20_formulas.out.docx
+aftermath inspect examples/demo_20_formulas.docx --report examples/output/inspect.report.json
+py -m unittest discover -s tests -v
+```
+
+On the v0.1.0 demo, Microsoft Word COM validation on Windows reported:
+
+```text
+OMaths=20
+InlineShapes=0
+```
+
+## CLI
+
+Convert one formula:
+
+```powershell
+aftermath convert --latex "\frac{a}{b}" --to omml --out examples/output/formula.xml
+```
+
+Patch a DOCX:
+
+```powershell
+aftermath patch input.docx --out output.docx
+```
+
+Write reports to an explicit path:
+
+```powershell
+aftermath patch input.docx --out output.docx --report report.json
+```
+
+Fail the process if any formula fails:
+
+```powershell
+aftermath patch input.docx --out output.docx --strict
+```
+
+Inspect without patching:
+
+```powershell
+aftermath inspect input.docx --report report.json
+```
+
+## Placeholder Forms
+
+AfterMath v0.1.0 scans these placeholder styles:
+
+```text
+$$
+E = mc^2
+$$
+
+\[
+\frac{a+b}{c}
+\]
+
+{{eq: \sum_i x_i}}
+```
+
+## Supported LaTeX Subset
+
+The first release covers common paper-style equations:
+
+- superscripts and subscripts
+- fractions
+- square roots
+- sums and integrals
+- Greek letters
+- matrices
+- brackets
+- hat, bar, and tilde accents
+- simple `align`-style multi-line formulas
+- simple `cases` formulas
+
+Unknown or unsupported macros are reported as failures. They are not silently marked as successful.
+
+## Reports
+
+`patch` writes a JSON report and a Markdown report. If `--report` is not provided, reports are created next to the output DOCX:
+
+```text
+output.report.json
+output.report.md
+```
+
+Important JSON fields:
+
+- `input_path`
+- `output_path`
+- `total_latex_blocks`
+- `converted_count`
+- `failed_count`
+- `fallback_count`
+- `detected_omml_count_before`
+- `detected_ole_or_mathtype_like_count`
+- `per_formula_records`
+
+Each formula record includes:
+
+- `index`
+- `delimiter_type`
+- `source_latex`
+- `status`
+- `error_message`
+- `paragraph_index`
+- `output_type`
+
+See [docs/report_schema.md](docs/report_schema.md) for the full schema.
+
+## Examples
+
+Example documents live in [examples/](examples/):
+
+- `demo_20_formulas.docx`
+- `simple_latex.docx`
+- `numbered_equations.docx`
+- `thesis_style_equations.docx`
+- `mixed_text_math.docx`
+
+See [examples/README.md](examples/README.md) for demo instructions and report-reading notes.
+
+## Documentation
+
+- [docs/design.md](docs/design.md): why OMML, no OLE, no macros, and DOCX patching first.
+- [docs/limitations.md](docs/limitations.md): current boundaries.
+- [docs/report_schema.md](docs/report_schema.md): JSON report fields.
+
+## Current Limits
+
+AfterMath v0.1.0 does not support:
+
+- full LaTeX macro package compatibility
+- MathType private format parsing
+- OLE equation generation
+- GUI editing
+- Microsoft Word plugin behavior
+- complex cross-reference repair
+- full thesis layout automation
+
+Current support is focused on:
+
+- DOCX LaTeX placeholders to OMML batch replacement
+- editable Word equations
+- source-preserving failures
+- diagnostic reports
+
+## Roadmap
+
+- Better coverage of common LaTeX structures.
+- Optional SVG / PNG fallback clearly marked in reports.
+- Stronger MathType / OLE detection without modifying private objects.
+- Directory batch mode.
+- Cross-reference preservation helpers.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

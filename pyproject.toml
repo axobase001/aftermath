@@ -1,0 +1,25 @@
+[build-system]
+requires = []
+build-backend = "build_backend"
+backend-path = ["."]
+
+[project]
+name = "aftermath"
+version = "0.1.0"
+description = "Open-source bridge for converting LaTeX/MathML into editable Word equations."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [
+  { name = "AfterMath contributors" }
+]
+license = { text = "MIT" }
+keywords = ["docx", "omml", "latex", "mathml", "word", "equations"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Topic :: Text Processing :: Markup"
+]
+
+[project.scripts]
+aftermath = "aftermath.cli:main"
