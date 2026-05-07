@@ -2,6 +2,35 @@
 
 All notable changes to AfterMath are documented here.
 
+## v0.4.0 - 2026-05-07
+
+Official MathType adapter probe and safe conversion gate.
+
+### Added
+
+- `aftermath mathtype probe` for local Word / MathType capability reports.
+- `aftermath mathtype convert-doc` for gated official MathType document conversion attempts.
+- `aftermath mathtype convert-one` for gated single-equation official adapter attempts.
+- `aftermath patch --target mathtype-official` routes through the official adapter gate.
+- Minimal `OMML -> MathML` converter coverage for fractions, scripts, radicals, matrices, delimiters, accents, and text operators.
+- `docs/mathtype_official_adapter.md` documenting the Windows-only official adapter rules.
+- Unit tests for probe failure behavior, safe failed conversion, report generation, no-overwrite protection, and OMML to MathML conversion.
+
+### Safety
+
+- If no non-interactive official Word / MathType route is confirmed, AfterMath creates no output DOCX and reports `engine=unavailable`.
+- Input documents are never overwritten.
+- Registered `Equation.DSMT4` classes and visible MathType ribbon callbacks are not treated as sufficient proof of batch conversion capability.
+- No MathType private binary parsing.
+- No fake `Equation.DSMT4` OLE generation.
+- No bundled MathType runtime.
+- No VBA macro injection.
+
+### Validation
+
+- Local probe can detect Word COM, installed MathType files, registered OLE class names, and MathType Word add-in evidence.
+- Test suite: 36 tests passing.
+
 ## v0.3.0 - 2026-05-07
 
 MathType compatibility layers and source-mapped OMML generation.

@@ -14,6 +14,10 @@ AfterMath is an open-source bridge for escaping legacy equation workflows. It pa
 
 AfterMath v0.3.0 supports MathType-compatible workflows through inspection, preservation, best-effort migration, and open OMML + source-map generation. It does not reverse-engineer MathType private binaries or generate fake proprietary OLE objects.
 
+AfterMath v0.4.0 adds a Windows-only official MathType adapter probe and safe conversion gate. It can call locally installed Word / MathType only when a confirmed non-interactive official route is available; otherwise it writes a report and leaves the DOCX unchanged.
+
+AfterMath 可以在用户本机已安装 MathType 和 Microsoft Word 的情况下，作为可选适配器，把 Word 原生 OMML 公式转换成真实 MathType 公式对象，用于某些仍强制要求 MathType 的历史投稿/交付流程。该功能不逆向 MathType 私有二进制，不伪造 OLE 对象，也不打包任何专有软件。若本机没有可自动调用的官方链路，AfterMath 会明确失败并保留原文档。
+
 AfterMath 支持 MathType 兼容工作流，包括检测、保留、预览导出、有限迁移，以及基于 OMML + source map 的开放兼容公式生成。它不逆向 MathType 私有二进制格式，也不伪造专有 OLE 对象。
 
 ## What It Is Not
@@ -42,7 +46,7 @@ If a document contains OLE / MathType objects and no LaTeX placeholders, AfterMa
 
 ## Install
 
-AfterMath v0.3.0 has no runtime dependency beyond Python 3.10+.
+AfterMath v0.4.0 has no runtime dependency beyond Python 3.10+. The optional official MathType adapter requires a local Windows + Microsoft Word + MathType environment and still fails safely when no official automation route is available.
 
 ```powershell
 cd AfterMath
@@ -127,6 +131,21 @@ Generate open MathType-compatible output with source metadata:
 aftermath patch input.docx --out output.docx --target mathtype-compatible
 ```
 
+Probe the optional official MathType adapter:
+
+```powershell
+aftermath mathtype probe --report examples/output/mathtype_probe.report.json
+```
+
+Attempt official MathType conversion only when the probe reports an available engine:
+
+```powershell
+aftermath mathtype convert-doc input.docx --out output.docx --engine auto
+aftermath patch input.docx --out output.docx --target mathtype-official
+```
+
+If no non-interactive official Word / MathType route is available, no output DOCX is created and the report explains why.
+
 If no placeholders are found, `patch` writes a report but does not create `output.docx` by default:
 
 ```text
@@ -203,7 +222,7 @@ AfterMath supports legacy MathType documents in three layers:
 
 AfterMath does not reverse-engineer MathType private binary formats or generate fake proprietary OLE objects.
 
-The official MathType adapter is roadmap/design documentation only in v0.3.0. It is not implemented in this release.
+The official MathType adapter probe is implemented in v0.4.0. It is Windows-only and conservative: a detected MathType ribbon command or registered `Equation.DSMT4` class is reported as evidence, but conversion is enabled only when AfterMath can confirm a non-interactive official route.
 
 AfterMath 的 MathType 兼容不是复刻私有黑盒，而是分三层：一是识别和保留历史 MathType/OLE 对象；二是生成基于 OMML 和源公式信息的开放兼容公式；三是在用户本机合法安装 MathType 且存在官方接口时，作为未来可选桥接生成真实 MathType 对象。v0.3.0 只包含官方桥接的设计文档，尚未实现该适配器。
 
@@ -302,15 +321,16 @@ Synthetic regression fixtures live in `tests/fixtures/`. These DOCX files are ge
 - [docs/mathtype_compatibility.md](docs/mathtype_compatibility.md): OLE-safe handling and MathType compatibility roadmap.
 - [docs/source_map.md](docs/source_map.md): source metadata and roundtrip design.
 - [docs/official_adapter.md](docs/official_adapter.md): optional official MathType bridge rules.
+- [docs/mathtype_official_adapter.md](docs/mathtype_official_adapter.md): v0.4 official adapter probe, safety rules, and failure behavior.
 
 ## Current Limits
 
-AfterMath v0.3.0 does not support:
+AfterMath v0.4.0 core open-format path does not support:
 
 - full LaTeX macro package compatibility
 - MathType private format parsing
-- OLE equation generation
 - fake MathType OLE generation
+- bundled MathType runtime
 - guaranteed OMML to MathType conversion
 - proprietary object cloning
 - GUI editing
@@ -326,12 +346,13 @@ Current support is focused on:
 - diagnostic reports
 - safe patching of DOCX files that contain legacy MathType / OLE objects
 - detection and reporting of MathType / OLE objects
+- optional official MathType probe and safe failure reports
 
 ## Roadmap
 
 - Better coverage of common LaTeX structures.
 - Optional SVG / PNG fallback clearly marked in reports.
-- Optional official MathType adapter, only through a user-installed official/public interface.
+- More official MathType adapter coverage, only through user-installed official/public interfaces.
 - Directory batch mode.
 - Cross-reference preservation helpers.
 

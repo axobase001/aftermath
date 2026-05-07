@@ -53,9 +53,13 @@ Implemented behavior:
 
 The target is a MathType-compatible package in the practical sense: Word can open the document, equations are editable, and source LaTeX is traceable. It is not a proprietary MathType object.
 
-## Optional Official Bridge
+## v0.4.0: Optional Official Bridge Probe
 
-If a user has a licensed MathType installation and MathType exposes an official COM/API/export interface, AfterMath may later provide an optional bridge command. That bridge must be disabled by default, must not be required for core AfterMath behavior, and must not reverse-engineer or bypass licensing.
+AfterMath v0.4.0 adds `aftermath mathtype probe` and a gated `mathtype-official` target. The adapter checks local Word COM, MathType installation evidence, registered OLE classes, and MathType Word add-in evidence.
+
+Conversion is enabled only when a non-interactive official route is confirmed. If the only available evidence is a dialog-based ribbon command or a registered `Equation.DSMT4` class that Word cannot instantiate through COM, AfterMath reports `recommended_engine=unavailable` and leaves the document unchanged.
+
+See [mathtype_official_adapter.md](mathtype_official_adapter.md).
 
 ## Non-Goals
 

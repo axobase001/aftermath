@@ -2,22 +2,29 @@
 
 AfterMath does not bundle MathType and does not depend on MathType for its core workflow.
 
-A future official adapter may exist only when all of these are true:
+The v0.4.0 official adapter probe exists, but conversion remains gated behind confirmed public automation paths. The adapter may convert documents only when all of these are true:
 
 - The user has legally installed MathType locally.
 - MathType exposes an official or public interface on that machine.
 - The interface can import a public source format such as LaTeX, MathML, or OMML.
 - The interface can export a documented output without reverse engineering.
 
-## Expected Commands
+## Commands
 
-Future commands may look like:
+Probe the local Word / MathType capability:
 
 ```powershell
 aftermath mathtype probe
-aftermath mathtype convert --latex "\frac{a}{b}" --out output.docx
+```
+
+Attempt official conversion only when the probe reports an available engine:
+
+```powershell
+aftermath mathtype convert-doc input.docx --out output.docx --engine auto
 aftermath patch input.docx --out output.docx --target mathtype-official
 ```
+
+See [mathtype_official_adapter.md](mathtype_official_adapter.md) for the detailed behavior and report fields.
 
 ## Failure Behavior
 

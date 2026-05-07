@@ -6,6 +6,11 @@ import sys
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
+from aftermath.adapters.mathtype_official import (
+    convert_doc as mathtype_convert_doc,
+    convert_one as mathtype_convert_one,
+    probe_mathtype,
+)
 from aftermath.converters import latex_to_mathml, latex_to_omml
 from aftermath.docx import (
     build_mathtype_inventory,
@@ -42,6 +47,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_extract_source(args)
         if args.command == "roundtrip":
             return cmd_roundtrip(args)
+        if args.command == "mathtype":
+            return cmd_mathtype(args)
         parser.print_help()
         return 2
     except AfterMathError as exc:
@@ -62,7 +69,7 @@ def build_parser() -> argparse.ArgumentParser:
     patch.add_argument("input", help="Input .docx path.")
     patch.add_argument("--out", required=True, help="Output .docx path.")
     patch.add_argument("--mode", default="latex-delimiters", choices=["latex-delimiters"])
-    patch.add_argument("--target", default="omml", choices=["omml", "mathtype-compatible"])
+    patch.add_argument("--target", default="omml", choices=["omml", "mathtype-compatible", "mathtype-official"])
     patch.add_argument("--report", help="Report JSON path. Defaults to <out>.report.json.")
     patch.add_argument("--strict", action="store_true", help="Return a non-zero exit code if any formula fails.")
     patch.add_argument("--preserve-ole", action="store_true", help="Explicitly preserve existing OLE / MathType objects.")
@@ -116,6 +123,25 @@ def build_parser() -> argparse.ArgumentParser:
     roundtrip.add_argument("input", help="Input .docx path.")
     roundtrip.add_argument("--out", required=True, help="Output Markdown path.")
 
+    mt = sub.add_parser("mathtype", help="Optional official MathType adapter commands.")
+    mt_sub = mt.add_subparsers(dest="mathtype_command")
+
+    mt_probe = mt_sub.add_parser("probe", help="Probe Word / MathType official adapter capability.")
+    mt_probe.add_argument("--report", help="Optional capability report JSON path.")
+
+    mt_convert_doc = mt_sub.add_parser("convert-doc", help="Convert a DOCX through an official MathType adapter when available.")
+    mt_convert_doc.add_argument("input", help="Input .docx path.")
+    mt_convert_doc.add_argument("--out", required=True, help="Output .docx path.")
+    mt_convert_doc.add_argument("--engine", default="auto", choices=["auto", "word-addin-bulk", "ole-per-equation"])
+    mt_convert_doc.add_argument("--report", help="Report JSON path. Defaults to <out>.mathtype-report.json.")
+
+    mt_convert_one = mt_sub.add_parser("convert-one", help="Convert one formula through an official MathType adapter when available.")
+    source = mt_convert_one.add_mutually_exclusive_group(required=True)
+    source.add_argument("--latex", help="LaTeX source.")
+    source.add_argument("--mathml", help="MathML XML path.")
+    mt_convert_one.add_argument("--out", required=True, help="Output .docx path.")
+    mt_convert_one.add_argument("--report", help="Report JSON path. Defaults to <out>.mathtype-report.json.")
+
     return parser
 
 
@@ -131,6 +157,17 @@ def cmd_convert(args: argparse.Namespace) -> int:
 
 def cmd_patch(args: argparse.Namespace) -> int:
     report_path = Path(args.report) if args.report else Path(args.out).with_suffix(".report.json")
+    if args.target == "mathtype-official":
+        report = mathtype_convert_doc(args.input, args.out, engine="auto", report_path=report_path)
+        print(json.dumps({
+            "output": report.get("output_path"),
+            "report": str(report_path),
+            "engine": report.get("engine"),
+            "status": report.get("status"),
+            "converted_count": report.get("converted_count"),
+            "failed_count": report.get("failed_count"),
+        }, ensure_ascii=False))
+        return 0 if report.get("status") in {"success", "partial"} else 1
     report = patch_docx(
         args.input,
         args.out,
@@ -219,6 +256,44 @@ def cmd_roundtrip(args: argparse.Namespace) -> int:
     payload = write_roundtrip_markdown(args.input, args.out)
     print(json.dumps(payload, ensure_ascii=False))
     return 0
+
+
+def cmd_mathtype(args: argparse.Namespace) -> int:
+    if args.mathtype_command == "probe":
+        report = probe_mathtype()
+        if args.report:
+            path = Path(args.report)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(json.dumps(report, ensure_ascii=False))
+        return 0
+
+    if args.mathtype_command == "convert-doc":
+        report_path = Path(args.report) if args.report else Path(args.out).with_suffix(".mathtype-report.json")
+        report = mathtype_convert_doc(args.input, args.out, engine=args.engine, report_path=report_path)
+        print(json.dumps({
+            "output": report.get("output_path"),
+            "report": str(report_path),
+            "engine": report.get("engine"),
+            "status": report.get("status"),
+            "converted_count": report.get("converted_count"),
+            "failed_count": report.get("failed_count"),
+        }, ensure_ascii=False))
+        return 0 if report.get("status") in {"success", "partial"} else 1
+
+    if args.mathtype_command == "convert-one":
+        report_path = Path(args.report) if args.report else Path(args.out).with_suffix(".mathtype-report.json")
+        report = mathtype_convert_one(args.out, latex=args.latex, mathml_path=args.mathml, report_path=report_path)
+        print(json.dumps({
+            "output": report.get("output_path"),
+            "report": str(report_path),
+            "engine": report.get("engine"),
+            "status": report.get("status"),
+        }, ensure_ascii=False))
+        return 0 if report.get("status") == "success" else 1
+
+    print("aftermath mathtype: missing subcommand", file=sys.stderr)
+    return 2
 
 
 def cmd_inspect(args: argparse.Namespace) -> int:
