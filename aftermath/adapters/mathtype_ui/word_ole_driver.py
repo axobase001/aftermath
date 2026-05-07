@@ -780,7 +780,10 @@ function Try-ParagraphLocalRebuild($doc, $targetIndex, $sourceText, $record) {
 function Insert-MathTypeFromSource($doc, $item) {
   $equationIndex = [int]$item.equation_index
   $targetIndex = if($item.target_omath_index){ [int]$item.target_omath_index } else { $equationIndex }
-  $sourceText = if($item.latex){ [string]$item.latex } else { [string]$item.mathml }
+  # Prefer MathML for replacement. MathType accepts plain MathML more reliably
+  # for reconstructed OMML with cases/matrices/text tokens; LaTeX import can
+  # render unparsed source fragments as red MathType error text.
+  $sourceText = if($item.mathml){ [string]$item.mathml } else { [string]$item.latex }
   $record = [ordered]@{
     equation_index = $equationIndex
     target_omath_index = $targetIndex
