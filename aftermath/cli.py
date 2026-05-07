@@ -15,6 +15,7 @@ from aftermath.adapters.mathtype_validation import validate_batch as mathtype_va
 from aftermath.adapters.mathtype_validation import validate_source as mathtype_validate_source
 from aftermath.adapters.mathtype_ui import clipboard_probe as mathtype_clipboard_probe
 from aftermath.adapters.mathtype_ui import generate_one_ui as mathtype_generate_one_ui
+from aftermath.adapters.mathtype_ui import repair_output_ui as mathtype_repair_output_ui
 from aftermath.adapters.mathtype_ui import ui_probe as mathtype_ui_probe
 from aftermath.adapters.mathtype_ui import verify_output as mathtype_verify_output
 from aftermath.converters import latex_to_mathml, latex_to_omml
@@ -204,6 +205,13 @@ def build_parser() -> argparse.ArgumentParser:
     mt_verify = mt_sub.add_parser("verify-output", help="Verify MathType / OLE output DOCX safety.")
     mt_verify.add_argument("input", help="Output .docx path to verify.")
     mt_verify.add_argument("--report", required=True, help="Verification report JSON path.")
+
+    mt_repair = mt_sub.add_parser("repair-output", help="Surgically repair preserved OMML equations in a partial UI-bridge output.")
+    mt_repair.add_argument("input", help="Partial output .docx path.")
+    mt_repair.add_argument("--out", required=True, help="Repaired output .docx path.")
+    mt_repair.add_argument("--equations", help="Comma-separated original equation indexes to repair, for example 46,51.")
+    mt_repair.add_argument("--source-report", help="Semantic conversion report JSON containing source LaTeX / MathML.")
+    mt_repair.add_argument("--report", help="Repair report JSON path. Defaults to <out>.repair-report.json.")
 
     mt_semantic = mt_sub.add_parser("semantic-convert-doc", help="Semantic OMML -> MathType conversion with validation gates.")
     mt_semantic.add_argument("input", help="Input .docx path.")
@@ -471,6 +479,26 @@ def cmd_mathtype(args: argparse.Namespace) -> int:
         }, ensure_ascii=False))
         return 0 if report.get("status") == "valid" else 1
 
+    if args.mathtype_command == "repair-output":
+        report_path = Path(args.report) if args.report else Path(args.out).with_suffix(".repair-report.json")
+        requested = parse_equation_indexes(args.equations)
+        report = mathtype_repair_output_ui(
+            args.input,
+            args.out,
+            equations=requested,
+            report_source=args.source_report,
+            report_path=report_path,
+        )
+        print(json.dumps({
+            "output": report.get("output_path"),
+            "report": str(report_path),
+            "status": report.get("status"),
+            "attempted": report.get("summary", {}).get("attempted"),
+            "converted": report.get("summary", {}).get("converted"),
+            "preserved": report.get("summary", {}).get("preserved"),
+        }, ensure_ascii=False))
+        return 0 if report.get("status") in {"success", "partial"} else 1
+
     if args.mathtype_command == "semantic-convert-doc":
         report_path = Path(args.report) if args.report else Path(args.out).with_suffix(".semantic-report.json")
         report = semantic_convert_doc(
@@ -498,6 +526,17 @@ def cmd_mathtype(args: argparse.Namespace) -> int:
 
     print("aftermath mathtype: missing subcommand", file=sys.stderr)
     return 2
+
+
+def parse_equation_indexes(raw: str | None) -> list[int] | None:
+    if not raw:
+        return None
+    values = []
+    for part in raw.split(","):
+        item = part.strip()
+        if item:
+            values.append(int(item))
+    return values
 
 
 def cmd_inspect(args: argparse.Namespace) -> int:

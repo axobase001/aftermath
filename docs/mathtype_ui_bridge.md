@@ -39,6 +39,12 @@ Apply to a document only after the one-formula gate succeeds:
 aftermath mathtype semantic-convert-doc input.docx --out output.docx --engine ui-clipboard --max-equations 1
 ```
 
+Repair a partial output without rerunning the whole document:
+
+```powershell
+aftermath mathtype repair-output partial.docx --out repaired.docx --equations 46,51
+```
+
 ## Safety Gate
 
 `generate-one-ui` is the gate. Full document conversion must not run until this command proves that source import creates a non-empty MathType object.
@@ -61,6 +67,14 @@ During `semantic-convert-doc --engine ui-clipboard`:
 3. Ask MathType to update and close back to Word.
 4. Delete the original OMML only after insertion is verified.
 5. If deletion removes the inserted object, undo the step, preserve the OMML, and report the equation as failed.
+
+v0.4.3 extends replacement with surgical fallback strategies:
+
+1. `v0.4.2_default`: insert near the OMath, then delete the original only if the inserted object survives.
+2. `delete_first_anchor_insert`: insert a unique anchor, delete the OMML first, replace the anchor with MathType OLE.
+3. `temp_doc_copy_paste`: generate the MathType object in a temporary Word document, copy it, then paste over the selected OMath range.
+4. `paragraph_local_rebuild`: rebuild only the containing paragraph around an anchor as a last fallback.
+5. `preserved`: keep the original OMML if every strategy fails.
 
 The bridge may return partial success. Partial is acceptable only when failed equations are preserved and reported.
 

@@ -87,6 +87,9 @@ def semantic_convert_doc(
                     "unsupported_features": item.get("unsupported_features", []),
                     "mathtype_validation": "valid_by_ui_clipboard_gate",
                     "replacement_status": record.get("status", "failed"),
+                    "replacement_strategy": record.get("replacement_strategy"),
+                    "strategy_attempts": record.get("strategy_attempts", []),
+                    "object_nonempty": record.get("object_nonempty"),
                     "error": record.get("error"),
                 })
             report = {
@@ -281,10 +284,12 @@ def write_semantic_report(report: dict, report_path: str | Path) -> None:
         lines.append(
             f"- #{item.get('equation_index')} paragraph {item.get('paragraph_index')}: "
             f"IR={item.get('ir_status')}, MathType={item.get('mathtype_validation')}, "
-            f"replacement={item.get('replacement_status')}"
+            f"replacement={item.get('replacement_status')}, strategy={item.get('replacement_strategy')}"
         )
         if item.get("error"):
             lines.append(f"  Error: {item['error']}")
+        for attempt in item.get("strategy_attempts", []):
+            lines.append(f"  - {attempt.get('strategy')}: {attempt.get('status')}")
     md.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 

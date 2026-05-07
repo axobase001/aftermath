@@ -2,6 +2,51 @@
 
 All notable changes to AfterMath are documented here.
 
+## v0.4.3 - 2026-05-07
+
+Surgical range-safe replacement for MathType UI clipboard conversion.
+
+### Added
+
+- `aftermath mathtype repair-output` repairs preserved OMML equations in a partial UI-bridge output without rerunning the whole document.
+- Repair source mapping reads the previous semantic conversion report and maps original equation indexes to remaining OMath indexes in the partial DOCX.
+- Range-safe replacement now records per-equation strategy attempts:
+  - `v0.4.2_default`
+  - `delete_first_anchor_insert`
+  - `temp_doc_copy_paste`
+  - `paragraph_local_rebuild`
+  - `preserved`
+- `semantic-convert-doc --engine ui-clipboard` now falls through the same strategy chain before preserving a failed equation.
+- Added tests for repair-output selection, report writing, failure preservation, and strategy availability.
+
+### Fixed
+
+- Fixed cases where deleting the original OMML range could swallow the inserted MathType object.
+- Fixed PowerShell strategy return handling so failed fallback attempts cannot be misreported as successful conversions.
+
+### Safety
+
+- The original document is never overwritten.
+- A formula is reported as converted only after a replacement strategy actually succeeds.
+- If every strategy fails, the original OMML is preserved and the report records each failed attempt.
+- No MathType private binary parsing.
+- No fake MathType OLE generation.
+- No blank OLE success.
+
+### Local Validation
+
+- Partial repair input: `OMaths=2`, `mathtype_like_count=71`, `object_nonempty_count=71`.
+- `repair-output --equations 46,51`: converted both remaining equations.
+- Repaired output: `OMaths=0`, `InlineShapes=81`, `Paragraphs=658`, `mathtype_like_count=73`, `object_nonempty_count=73`, `suspicious_empty_ole_count=0`.
+- Full rerun from original document:
+  - extracted: 63
+  - reconstructed: 63
+  - converted_to_mathtype: 63
+  - preserved_failed: 0
+  - failed: 0
+  - strategies: 61 via `v0.4.2_default`, 2 via `temp_doc_copy_paste`
+  - verify: Word opens, `OMaths=0`, `InlineShapes=81`, `Paragraphs=658`, `mathtype_like_count=73`, `object_nonempty_count=73`, `suspicious_empty_ole_count=0`.
+
 ## v0.4.2 - 2026-05-07
 
 MathType UI / clipboard source import bridge.

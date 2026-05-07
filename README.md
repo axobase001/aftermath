@@ -155,9 +155,12 @@ aftermath mathtype clipboard-probe --latex "\frac{a}{b}" --out clipboard_probe.r
 aftermath mathtype generate-one-ui --latex "\frac{a}{b}" --out test.docx --report test.report.json
 aftermath mathtype verify-output test.docx --report verify.report.json
 aftermath mathtype semantic-convert-doc input.docx --out output.docx --engine ui-clipboard --max-equations 1
+aftermath mathtype repair-output partial.docx --out repaired.docx --equations 46,51
 ```
 
 Run `--max-equations 1`, then `3`, then `10`, then full conversion only after verification passes.
+
+`repair-output` is for partial UI-bridge outputs. It reads the previous semantic report, maps original equation indexes to the remaining OMath objects, and tries range-safe replacement without touching already converted MathType objects.
 
 ## MathType Compatibility
 

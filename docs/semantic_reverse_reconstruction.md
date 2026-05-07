@@ -42,6 +42,12 @@ aftermath mathtype semantic-convert-doc input.docx --out output.docx --engine ui
 
 Increase from `--max-equations 1` to `3`, then `10`, then full conversion only after `verify-output` passes at each stage.
 
+Repair a partial output by original equation index:
+
+```powershell
+aftermath mathtype repair-output partial.docx --out repaired.docx --equations 46,51
+```
+
 ## EquationIR Coverage
 
 The first reverse reader covers common paper equations:
