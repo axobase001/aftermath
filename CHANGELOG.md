@@ -2,6 +2,42 @@
 
 All notable changes to AfterMath are documented here.
 
+## v0.4.2 - 2026-05-07
+
+MathType UI / clipboard source import bridge.
+
+### Added
+
+- `aftermath mathtype ui-probe` opens a temporary MathType OLE editor and enumerates menus, controls, and candidate source-import actions.
+- `aftermath mathtype clipboard-probe` tests public source payloads such as plain LaTeX, TeX delimiters, plain MathML, HTML MathML, and RTF text.
+- `aftermath mathtype generate-one-ui` gates MathType object generation through verified UI / clipboard automation.
+- `aftermath mathtype verify-output` checks that output DOCX files open in Word and contain non-empty MathType / OLE-like objects.
+- `semantic-convert-doc --engine ui-clipboard` can replace OMML equations only after `generate-one-ui` succeeds.
+- Added `aftermath/adapters/mathtype_ui/` for window probing, clipboard payload construction, editor driving, Word OLE insertion, and output verification.
+- Added tests for UI probe parsing, clipboard payload construction, generate-one gate behavior, semantic conversion gating, and empty-OLE verification.
+
+### Safety
+
+- A blank `Equation.DSMT4` object is never treated as a successful conversion.
+- Full document conversion is blocked until `generate-one-ui` proves a non-empty MathType object can be created from public source.
+- During document replacement, the original OMML is deleted only after the new MathType object is inserted and verified at the range level.
+- If deletion would remove the inserted object, AfterMath undoes the step, preserves the original OMML, and reports the equation as failed.
+- No MathType private binary parsing.
+- No fake MathType OLE generation.
+- No bundled MathType runtime.
+
+### Local Validation
+
+- `ui-probe`: MathType editor window found; import, clipboard, update, and close-return actions detected.
+- `clipboard-probe` with `\frac{a}{b}`: `plain_latex` produced a verified non-empty MathType OLE object.
+- `generate-one-ui` with `\frac{a}{b}`: Word opens, `OMaths=0`, `mathtype_like_count=1`, `object_nonempty_count=1`, `suspicious_empty_ole_count=0`.
+- Real document staged runs:
+  - `--max-equations 1`: valid output, `OMaths=62`, `mathtype_like_count=11`.
+  - `--max-equations 3`: valid output, `OMaths=60`, `mathtype_like_count=13`.
+  - `--max-equations 10`: valid output, `OMaths=53`, `mathtype_like_count=20`.
+  - Full run: valid partial output, `OMaths=2`, `mathtype_like_count=71`, `object_nonempty_count=71`, `suspicious_empty_ole_count=0`.
+- Two difficult formulas were preserved as OMML instead of being silently lost.
+
 ## v0.4.1 - 2026-05-07
 
 Semantic reverse reconstruction and MathType validation gates.

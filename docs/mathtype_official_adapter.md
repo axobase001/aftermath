@@ -90,3 +90,17 @@ aftermath patch input.docx --out output.docx --target mathtype-compatible
 ```
 
 These routes generate open Word OMML equations and source metadata. They do not create MathType private objects.
+
+## UI / Clipboard Bridge
+
+AfterMath v0.4.2 adds a separate UI / clipboard bridge for machines where Word and MathType are installed locally:
+
+```powershell
+aftermath mathtype ui-probe --out ui_probe.report.json
+aftermath mathtype clipboard-probe --latex "\frac{a}{b}" --out clipboard_probe.report.json
+aftermath mathtype generate-one-ui --latex "\frac{a}{b}" --out test.docx
+```
+
+This bridge automates public application behavior and verifies the saved DOCX. It still does not parse MathType private binaries or construct fake `Equation.DSMT4` data.
+
+See [mathtype_ui_bridge.md](mathtype_ui_bridge.md).

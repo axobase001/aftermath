@@ -6,7 +6,7 @@ AfterMath is a small compatibility layer, not a full MathType replacement.
 
 - Full LaTeX macro package compatibility.
 - MathType private format parsing.
-- OLE equation generation.
+- Fake MathType OLE generation or proprietary OLE construction.
 - Guaranteed OMML to MathType conversion.
 - Proprietary object cloning.
 - A GUI formula editor.
@@ -29,6 +29,7 @@ AfterMath is a small compatibility layer, not a full MathType replacement.
 - Preview image extraction for manual review.
 - Best-effort OLE migration only through public source or user mapping.
 - Open `mathtype-compatible` generation through OMML plus source metadata.
+- Optional local Word + MathType UI / clipboard source import, gated by non-empty output verification.
 
 ## Conversion Philosophy
 

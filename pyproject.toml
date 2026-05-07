@@ -5,7 +5,7 @@ backend-path = ["."]
 
 [project]
 name = "aftermath"
-version = "0.4.1"
+version = "0.4.2"
 description = "Open-source bridge for converting LaTeX/MathML into editable Word equations."
 readme = "README.md"
 requires-python = ">=3.10"

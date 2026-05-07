@@ -237,6 +237,9 @@ def enrich_report_with_package_analysis(report: dict, analysis: dict, total_late
 
 def try_word_com_counts(docx_path: str | Path) -> dict:
     script = r"""
+$utf8 = New-Object System.Text.UTF8Encoding $false
+[Console]::OutputEncoding = $utf8
+$OutputEncoding = $utf8
 $path = $env:AFTERMATH_DOCX_PATH
 $word = $null
 $doc = $null
@@ -275,6 +278,8 @@ try {
         result = subprocess.run(
             ["powershell", "-NoProfile", "-Command", script],
             text=True,
+            encoding="utf-8",
+            errors="replace",
             capture_output=True,
             timeout=60,
             env=env,

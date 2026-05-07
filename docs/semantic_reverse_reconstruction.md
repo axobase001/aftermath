@@ -34,6 +34,14 @@ Run a document-level semantic conversion dry-run:
 aftermath mathtype semantic-convert-doc input.docx --out output.docx --dry-run --report semantic.report.json
 ```
 
+When the v0.4.2 UI / clipboard bridge is available, run staged replacement:
+
+```powershell
+aftermath mathtype semantic-convert-doc input.docx --out output.docx --engine ui-clipboard --max-equations 1
+```
+
+Increase from `--max-equations 1` to `3`, then `10`, then full conversion only after `verify-output` passes at each stage.
+
 ## EquationIR Coverage
 
 The first reverse reader covers common paper equations:
@@ -69,3 +77,4 @@ This is intentional. A blank OLE object or preview image is not a valid converte
 - `--dry-run` never creates an output DOCX.
 - Failed validation preserves the original OMML.
 - Full document replacement is blocked until `generate-one` proves a real MathType object can be created from source.
+- UI / clipboard replacement preserves the original OMML if the inserted MathType object cannot be verified.

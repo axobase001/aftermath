@@ -61,9 +61,25 @@ Conversion is enabled only when a non-interactive official route is confirmed. I
 
 See [mathtype_official_adapter.md](mathtype_official_adapter.md).
 
+## v0.4.2: UI / Clipboard Source Import Bridge
+
+AfterMath v0.4.2 adds a Windows-only bridge for environments where Microsoft Word and MathType are installed locally.
+
+Implemented behavior:
+
+- `mathtype ui-probe` opens a temporary MathType OLE editor and inventories menus, controls, and candidate commands.
+- `mathtype clipboard-probe` tries public source payloads through the clipboard.
+- `mathtype generate-one-ui` generates one MathType object only if the output verifies as non-empty.
+- `mathtype verify-output` checks Word openability, OLE counts, non-empty embedded object sizes, and suspicious empty OLE objects.
+- `semantic-convert-doc --engine ui-clipboard` applies the same bridge to OMML equations after the one-formula gate succeeds.
+
+This route automates the user's installed MathType UI. It still does not parse, construct, or clone MathType private binaries.
+
+See [mathtype_ui_bridge.md](mathtype_ui_bridge.md).
+
 ## Non-Goals
 
 - Fake MathType OLE generation.
 - MathType private binary reverse engineering.
-- Guaranteed OMML to MathType conversion.
+- Guaranteed OMML to MathType conversion on every MathType version.
 - Proprietary object cloning.

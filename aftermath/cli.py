@@ -13,6 +13,10 @@ from aftermath.adapters.mathtype_official import (
 )
 from aftermath.adapters.mathtype_validation import validate_batch as mathtype_validate_batch
 from aftermath.adapters.mathtype_validation import validate_source as mathtype_validate_source
+from aftermath.adapters.mathtype_ui import clipboard_probe as mathtype_clipboard_probe
+from aftermath.adapters.mathtype_ui import generate_one_ui as mathtype_generate_one_ui
+from aftermath.adapters.mathtype_ui import ui_probe as mathtype_ui_probe
+from aftermath.adapters.mathtype_ui import verify_output as mathtype_verify_output
 from aftermath.converters import latex_to_mathml, latex_to_omml
 from aftermath.docx import (
     build_mathtype_inventory,
@@ -173,6 +177,15 @@ def build_parser() -> argparse.ArgumentParser:
     mt_validate_batch.add_argument("input", help="Input equations_ir.json path.")
     mt_validate_batch.add_argument("--out", required=True, help="Output validation_report.json path.")
 
+    mt_ui_probe = mt_sub.add_parser("ui-probe", help="Open a temporary MathType OLE editor and enumerate UI surfaces.")
+    mt_ui_probe.add_argument("--out", required=True, help="Output ui_probe.report.json path.")
+
+    mt_clipboard_probe = mt_sub.add_parser("clipboard-probe", help="Probe MathType source import through clipboard payloads.")
+    clip_source = mt_clipboard_probe.add_mutually_exclusive_group(required=True)
+    clip_source.add_argument("--latex", help="LaTeX source.")
+    clip_source.add_argument("--mathml", help="MathML XML path.")
+    mt_clipboard_probe.add_argument("--out", required=True, help="Output clipboard probe report JSON path.")
+
     mt_generate_one = mt_sub.add_parser("generate-one", help="Generate one MathType object through an official route when available.")
     generate_source = mt_generate_one.add_mutually_exclusive_group(required=True)
     generate_source.add_argument("--latex", help="LaTeX source.")
@@ -180,10 +193,22 @@ def build_parser() -> argparse.ArgumentParser:
     mt_generate_one.add_argument("--out", required=True, help="Output .docx path.")
     mt_generate_one.add_argument("--report", help="Report JSON path. Defaults to <out>.mathtype-report.json.")
 
+    mt_generate_one_ui = mt_sub.add_parser("generate-one-ui", help="Generate one MathType object through UI / clipboard automation.")
+    generate_ui_source = mt_generate_one_ui.add_mutually_exclusive_group(required=True)
+    generate_ui_source.add_argument("--latex", help="LaTeX source.")
+    generate_ui_source.add_argument("--mathml", help="MathML XML path.")
+    generate_ui_source.add_argument("--source", help="Source JSON containing latex/source_latex or mathml.")
+    mt_generate_one_ui.add_argument("--out", required=True, help="Output .docx path.")
+    mt_generate_one_ui.add_argument("--report", help="Report JSON path. Defaults to <out>.ui-report.json.")
+
+    mt_verify = mt_sub.add_parser("verify-output", help="Verify MathType / OLE output DOCX safety.")
+    mt_verify.add_argument("input", help="Output .docx path to verify.")
+    mt_verify.add_argument("--report", required=True, help="Verification report JSON path.")
+
     mt_semantic = mt_sub.add_parser("semantic-convert-doc", help="Semantic OMML -> MathType conversion with validation gates.")
     mt_semantic.add_argument("input", help="Input .docx path.")
     mt_semantic.add_argument("--out", required=True, help="Output .docx path.")
-    mt_semantic.add_argument("--engine", default="auto", choices=["auto", "sdk", "ui-automation", "clipboard", "word-addin"])
+    mt_semantic.add_argument("--engine", default="auto", choices=["auto", "sdk", "ui-automation", "clipboard", "ui-clipboard", "word-addin"])
     mt_semantic.add_argument("--report", help="Report JSON path. Defaults to <out>.semantic-report.json.")
     mt_semantic.add_argument("--max-equations", type=int, help="Only process the first N OMML equations.")
     mt_semantic.add_argument("--dry-run", action="store_true", help="Extract, reconstruct, and validate without writing a DOCX.")
@@ -384,6 +409,27 @@ def cmd_mathtype(args: argparse.Namespace) -> int:
         }, ensure_ascii=False))
         return 0 if report.get("invalid_count") == 0 else 1
 
+    if args.mathtype_command == "ui-probe":
+        report = mathtype_ui_probe(out_path=args.out)
+        print(json.dumps({
+            "output": args.out,
+            "mathtype_window_found": report.get("mathtype_window_found"),
+            "candidate_import_actions": len(report.get("candidate_import_actions", [])),
+            "candidate_clipboard_actions": len(report.get("candidate_clipboard_actions", [])),
+            "errors": report.get("errors", []),
+        }, ensure_ascii=False))
+        return 0 if report.get("mathtype_window_found") else 1
+
+    if args.mathtype_command == "clipboard-probe":
+        report = mathtype_clipboard_probe(latex=args.latex, mathml_path=args.mathml, out_path=args.out)
+        print(json.dumps({
+            "output": args.out,
+            "status": report.get("status"),
+            "payload_count": report.get("payload_count"),
+            "successful_payloads": report.get("successful_payloads", []),
+        }, ensure_ascii=False))
+        return 0 if report.get("status") == "success" else 1
+
     if args.mathtype_command == "generate-one":
         report_path = Path(args.report) if args.report else Path(args.out).with_suffix(".mathtype-report.json")
         report = semantic_generate_one(args.out, latex=args.latex, mathml_path=args.mathml, report_path=report_path)
@@ -394,6 +440,36 @@ def cmd_mathtype(args: argparse.Namespace) -> int:
             "status": report.get("status"),
         }, ensure_ascii=False))
         return 0 if report.get("status") == "success" else 1
+
+    if args.mathtype_command == "generate-one-ui":
+        report_path = Path(args.report) if args.report else Path(args.out).with_suffix(".ui-report.json")
+        report = mathtype_generate_one_ui(
+            args.out,
+            latex=args.latex,
+            mathml_path=args.mathml,
+            source_path=args.source,
+            report_path=report_path,
+        )
+        print(json.dumps({
+            "output": report.get("output_path"),
+            "report": str(report_path),
+            "status": report.get("status"),
+            "selected_payload": report.get("selected_payload"),
+        }, ensure_ascii=False))
+        return 0 if report.get("status") == "success" else 1
+
+    if args.mathtype_command == "verify-output":
+        report = mathtype_verify_output(args.input, report_path=args.report)
+        print(json.dumps({
+            "report": args.report,
+            "status": report.get("status"),
+            "can_open": report.get("can_open"),
+            "omaths": report.get("omaths"),
+            "mathtype_like_count": report.get("mathtype_like_count"),
+            "object_nonempty_count": report.get("object_nonempty_count"),
+            "suspicious_empty_ole_count": report.get("suspicious_empty_ole_count"),
+        }, ensure_ascii=False))
+        return 0 if report.get("status") == "valid" else 1
 
     if args.mathtype_command == "semantic-convert-doc":
         report_path = Path(args.report) if args.report else Path(args.out).with_suffix(".semantic-report.json")
