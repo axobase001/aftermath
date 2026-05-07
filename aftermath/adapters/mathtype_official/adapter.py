@@ -35,6 +35,9 @@ def probe_mathtype() -> dict:
         "word_addin_convert_macro": None,
         "official_bulk_convert_available": False,
         "per_equation_ole_insert_available": False,
+        "blank_ole_insert_available": False,
+        "range_selection_ole_insert_available": False,
+        "source_import_available": False,
         "supported_imports": [],
         "recommended_engine": "unavailable",
         "notes": [],
@@ -60,7 +63,11 @@ def probe_mathtype() -> dict:
         capabilities["notes"].append(
             "MathType Convert Equations ribbon command was detected, but no non-interactive official bulk API was confirmed."
         )
-    if capabilities["ole_class_available"] and not capabilities["per_equation_ole_insert_available"]:
+    if capabilities.get("blank_ole_insert_available") and not capabilities.get("source_import_available"):
+        capabilities["notes"].append(
+            "Word can create a blank Equation.DSMT4 OLE object, but no official source import route is confirmed."
+        )
+    elif capabilities["ole_class_available"] and not capabilities["per_equation_ole_insert_available"]:
         capabilities["notes"].append("Equation.DSMT4 is registered, but Word could not create a test OLE object non-interactively.")
     return capabilities
 
@@ -178,7 +185,11 @@ $result = [ordered]@{
   ole_classes = @{}
   addins = @()
   per_equation_ole_insert_available = $false
+  blank_ole_insert_available = $false
+  range_selection_ole_insert_available = $false
+  source_import_available = $false
   ole_insert_error = $null
+  range_ole_insert_error = $null
 }
 foreach($c in @('Equation.DSMT4','Equation.DSMT3','MathType.Document','Equation.3')){
   try {
@@ -199,12 +210,21 @@ try {
     $result.addins += [ordered]@{ name = $addin.Name; installed = $addin.Installed; path = $addin.Path }
   }
   $doc = $word.Documents.Add()
-  $range = $doc.Range(0,0)
   try {
-    $shape = $doc.InlineShapes.AddOLEObject('Equation.DSMT4', $null, $false, $false, $null, 0, $null, $range)
+    $shape = $doc.InlineShapes.AddOLEObject('Equation.DSMT4')
+    $result.blank_ole_insert_available = $true
     $result.per_equation_ole_insert_available = $true
   } catch {
     $result.ole_insert_error = $_.Exception.Message
+  }
+  try {
+    $doc.Range(0,0).Text = 'x'
+    $range = $doc.Range(0,0)
+    $range.Select()
+    $shape = $word.Selection.InlineShapes.AddOLEObject('Equation.DSMT4')
+    $result.range_selection_ole_insert_available = $true
+  } catch {
+    $result.range_ole_insert_error = $_.Exception.Message
   }
 } catch {
   $result.word_error = $_.Exception.Message
@@ -273,6 +293,7 @@ def safe_inventory(path: Path) -> dict:
         "word_com_opened": inventory.get("word_com_opened"),
         "omaths_count": inventory.get("omaths_count"),
         "inline_shapes_count": inventory.get("inline_shapes_count"),
+        "paragraphs_count": inventory.get("paragraphs_count"),
         "mathtype_like_count": inventory.get("mathtype_like_count"),
         "ole_object_count": inventory.get("ole_object_count"),
     }

@@ -2,6 +2,35 @@
 
 All notable changes to AfterMath are documented here.
 
+## v0.4.1 - 2026-05-07
+
+Semantic reverse reconstruction and MathType validation gates.
+
+### Added
+
+- `aftermath reverse extract-omml` extracts Word native OMML equations from DOCX files.
+- `aftermath reverse omml-to-ir` reconstructs EquationIR records and renders normalized LaTeX plus Presentation MathML.
+- Added `aftermath/equation_ir/` with OMML reader, canonical hashes, MathML rendering, LaTeX rendering, and structural comparison helpers.
+- `aftermath mathtype validate-source` and `validate-batch` report whether generated MathML / LaTeX can be accepted by a confirmed MathType route.
+- `aftermath mathtype generate-one` is a gated source-to-MathType-object command.
+- `aftermath mathtype semantic-convert-doc` performs extraction, reconstruction, validation, and safe document-level reporting.
+- Added `docs/semantic_reverse_reconstruction.md`.
+- Added tests for OMML -> IR -> MathML, validation failure behavior, dry-run safety, `--max-equations`, and report generation.
+
+### Safety
+
+- `semantic-convert-doc --dry-run` never creates an output DOCX.
+- Failed validation preserves original OMML.
+- Full replacement is blocked until `generate-one` proves a real MathType object can be generated from MathML or LaTeX.
+- The adapter distinguishes blank OLE creation from source import. A blank `Equation.DSMT4` object is not treated as a successful formula conversion.
+
+### Local Validation
+
+- Real document OMML extraction: 63 equations.
+- Real document semantic reconstruction: 63 reconstructed, 0 failed.
+- MathType validation gate: unavailable on the current machine because no official MathML / LaTeX source import route is confirmed.
+- Test suite: 49 tests passing.
+
 ## v0.4.0 - 2026-05-07
 
 Official MathType adapter probe and safe conversion gate.

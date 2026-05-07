@@ -11,6 +11,8 @@ from aftermath.adapters.mathtype_official import (
     convert_one as mathtype_convert_one,
     probe_mathtype,
 )
+from aftermath.adapters.mathtype_validation import validate_batch as mathtype_validate_batch
+from aftermath.adapters.mathtype_validation import validate_source as mathtype_validate_source
 from aftermath.converters import latex_to_mathml, latex_to_omml
 from aftermath.docx import (
     build_mathtype_inventory,
@@ -23,6 +25,10 @@ from aftermath.docx import (
 )
 from aftermath.docx.mathtype import write_inventory_outputs
 from aftermath.errors import AfterMathError
+from aftermath.reverse import write_reverse_ir
+from aftermath.semantic_convert import generate_one as semantic_generate_one
+from aftermath.semantic_convert import semantic_convert_doc
+from aftermath.word import write_omml_inventory
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -47,6 +53,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_extract_source(args)
         if args.command == "roundtrip":
             return cmd_roundtrip(args)
+        if args.command == "reverse":
+            return cmd_reverse(args)
         if args.command == "mathtype":
             return cmd_mathtype(args)
         parser.print_help()
@@ -123,6 +131,19 @@ def build_parser() -> argparse.ArgumentParser:
     roundtrip.add_argument("input", help="Input .docx path.")
     roundtrip.add_argument("--out", required=True, help="Output Markdown path.")
 
+    reverse = sub.add_parser("reverse", help="Reverse Word OMML equations into AfterMath semantic records.")
+    reverse_sub = reverse.add_subparsers(dest="reverse_command")
+
+    extract_omml = reverse_sub.add_parser("extract-omml", help="Extract Word OMML equations from a DOCX.")
+    extract_omml.add_argument("input", help="Input .docx path.")
+    extract_omml.add_argument("--out", required=True, help="Output omml_inventory.json path.")
+    extract_omml.add_argument("--no-word-com", action="store_true", help="Skip optional Word COM range extraction.")
+
+    omml_to_ir = reverse_sub.add_parser("omml-to-ir", help="Extract OMML and reconstruct EquationIR.")
+    omml_to_ir.add_argument("input", help="Input .docx path.")
+    omml_to_ir.add_argument("--out", required=True, help="Output equations_ir.json path.")
+    omml_to_ir.add_argument("--no-word-com", action="store_true", help="Skip optional Word COM range extraction.")
+
     mt = sub.add_parser("mathtype", help="Optional official MathType adapter commands.")
     mt_sub = mt.add_subparsers(dest="mathtype_command")
 
@@ -141,6 +162,35 @@ def build_parser() -> argparse.ArgumentParser:
     source.add_argument("--mathml", help="MathML XML path.")
     mt_convert_one.add_argument("--out", required=True, help="Output .docx path.")
     mt_convert_one.add_argument("--report", help="Report JSON path. Defaults to <out>.mathtype-report.json.")
+
+    mt_validate_source = mt_sub.add_parser("validate-source", help="Validate a LaTeX or MathML source through MathType when available.")
+    validation_source = mt_validate_source.add_mutually_exclusive_group(required=True)
+    validation_source.add_argument("--latex", help="LaTeX source.")
+    validation_source.add_argument("--mathml", help="MathML XML path.")
+    mt_validate_source.add_argument("--report", help="Validation report JSON path.")
+
+    mt_validate_batch = mt_sub.add_parser("validate-batch", help="Validate an equations_ir.json batch.")
+    mt_validate_batch.add_argument("input", help="Input equations_ir.json path.")
+    mt_validate_batch.add_argument("--out", required=True, help="Output validation_report.json path.")
+
+    mt_generate_one = mt_sub.add_parser("generate-one", help="Generate one MathType object through an official route when available.")
+    generate_source = mt_generate_one.add_mutually_exclusive_group(required=True)
+    generate_source.add_argument("--latex", help="LaTeX source.")
+    generate_source.add_argument("--mathml", help="MathML XML path.")
+    mt_generate_one.add_argument("--out", required=True, help="Output .docx path.")
+    mt_generate_one.add_argument("--report", help="Report JSON path. Defaults to <out>.mathtype-report.json.")
+
+    mt_semantic = mt_sub.add_parser("semantic-convert-doc", help="Semantic OMML -> MathType conversion with validation gates.")
+    mt_semantic.add_argument("input", help="Input .docx path.")
+    mt_semantic.add_argument("--out", required=True, help="Output .docx path.")
+    mt_semantic.add_argument("--engine", default="auto", choices=["auto", "sdk", "ui-automation", "clipboard", "word-addin"])
+    mt_semantic.add_argument("--report", help="Report JSON path. Defaults to <out>.semantic-report.json.")
+    mt_semantic.add_argument("--max-equations", type=int, help="Only process the first N OMML equations.")
+    mt_semantic.add_argument("--dry-run", action="store_true", help="Extract, reconstruct, and validate without writing a DOCX.")
+    mt_semantic.add_argument("--keep-omml-on-failure", action=argparse.BooleanOptionalAction, default=True)
+    mt_semantic.add_argument("--delete-invalid-output", action="store_true")
+    mt_semantic.add_argument("--validation-required", action=argparse.BooleanOptionalAction, default=True)
+    mt_semantic.add_argument("--backup-each-step", type=int)
 
     return parser
 
@@ -258,6 +308,28 @@ def cmd_roundtrip(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_reverse(args: argparse.Namespace) -> int:
+    if args.reverse_command == "extract-omml":
+        payload = write_omml_inventory(args.input, args.out, with_word_com=not args.no_word_com)
+        print(json.dumps({
+            "output": args.out,
+            "total_omml": payload["total_omml"],
+        }, ensure_ascii=False))
+        return 0
+    if args.reverse_command == "omml-to-ir":
+        payload = write_reverse_ir(args.input, args.out, with_word_com=not args.no_word_com)
+        print(json.dumps({
+            "output": args.out,
+            "total_omml": payload["total_omml"],
+            "reconstructed_count": payload["reconstructed_count"],
+            "partial_count": payload["partial_count"],
+            "failed_count": payload["failed_count"],
+        }, ensure_ascii=False))
+        return 0 if payload["failed_count"] == 0 else 1
+    print("aftermath reverse: missing subcommand", file=sys.stderr)
+    return 2
+
+
 def cmd_mathtype(args: argparse.Namespace) -> int:
     if args.mathtype_command == "probe":
         report = probe_mathtype()
@@ -291,6 +363,62 @@ def cmd_mathtype(args: argparse.Namespace) -> int:
             "status": report.get("status"),
         }, ensure_ascii=False))
         return 0 if report.get("status") == "success" else 1
+
+    if args.mathtype_command == "validate-source":
+        report = mathtype_validate_source(latex=args.latex, mathml_path=args.mathml)
+        if args.report:
+            path = Path(args.report)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(json.dumps(report, ensure_ascii=False))
+        return 0 if report.get("status") in {"valid", "partial"} else 1
+
+    if args.mathtype_command == "validate-batch":
+        report = mathtype_validate_batch(args.input, out_path=args.out)
+        print(json.dumps({
+            "output": args.out,
+            "engine": report.get("engine"),
+            "total": report.get("total"),
+            "valid_count": report.get("valid_count"),
+            "invalid_count": report.get("invalid_count"),
+        }, ensure_ascii=False))
+        return 0 if report.get("invalid_count") == 0 else 1
+
+    if args.mathtype_command == "generate-one":
+        report_path = Path(args.report) if args.report else Path(args.out).with_suffix(".mathtype-report.json")
+        report = semantic_generate_one(args.out, latex=args.latex, mathml_path=args.mathml, report_path=report_path)
+        print(json.dumps({
+            "output": report.get("output_path"),
+            "report": str(report_path),
+            "engine": report.get("engine"),
+            "status": report.get("status"),
+        }, ensure_ascii=False))
+        return 0 if report.get("status") == "success" else 1
+
+    if args.mathtype_command == "semantic-convert-doc":
+        report_path = Path(args.report) if args.report else Path(args.out).with_suffix(".semantic-report.json")
+        report = semantic_convert_doc(
+            args.input,
+            args.out,
+            engine=args.engine,
+            report_path=report_path,
+            max_equations=args.max_equations,
+            dry_run=args.dry_run,
+            keep_omml_on_failure=args.keep_omml_on_failure,
+            validation_required=args.validation_required,
+            delete_invalid_output=args.delete_invalid_output,
+            backup_each_step=args.backup_each_step,
+        )
+        print(json.dumps({
+            "output": report.get("output_path"),
+            "report": str(report_path),
+            "status": report.get("status"),
+            "extracted": report.get("summary", {}).get("extracted"),
+            "reconstructed": report.get("summary", {}).get("reconstructed"),
+            "validated_by_mathtype": report.get("summary", {}).get("validated_by_mathtype"),
+            "converted_to_mathtype": report.get("summary", {}).get("converted_to_mathtype"),
+        }, ensure_ascii=False))
+        return 0 if report.get("status") in {"success", "partial"} else 1
 
     print("aftermath mathtype: missing subcommand", file=sys.stderr)
     return 2

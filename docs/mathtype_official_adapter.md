@@ -56,6 +56,9 @@ aftermath patch input.docx --out output.docx --target mathtype-official
 - `word_addin_convert_command_detected`
 - `official_bulk_convert_available`
 - `per_equation_ole_insert_available`
+- `blank_ole_insert_available`
+- `range_selection_ole_insert_available`
+- `source_import_available`
 - `supported_imports`
 - `recommended_engine`
 - `notes`
@@ -75,7 +78,7 @@ If neither official path is confirmed, AfterMath writes a report, creates no out
 
 Some MathType Word add-ins expose only ribbon or dialog callbacks. A visible ribbon command is not enough for safe batch conversion. AfterMath only treats a route as available when it can be used non-interactively and verified after saving.
 
-If Word can see `Equation.DSMT4` but cannot create a MathType OLE object through Word COM, AfterMath reports that per-equation OLE insertion is unavailable.
+If Word can create a blank `Equation.DSMT4` object but no MathML / LaTeX source import route is available, AfterMath still reports `recommended_engine=unavailable`. A blank OLE object is not a valid converted formula.
 
 ## Recommended Fallbacks
 

@@ -245,12 +245,13 @@ try {
   $word.Visible = $false
   $word.DisplayAlerts = 0
   $doc = $word.Documents.Open($path, $false, $true)
-  [pscustomobject]@{
+    [pscustomobject]@{
     word_com_available = $true
     word_com_opened = $true
     omaths_count = $doc.OMaths.Count
     inline_shapes_count = $doc.InlineShapes.Count
     shapes_count = $doc.Shapes.Count
+    paragraphs_count = $doc.Paragraphs.Count
     word_com_error = $null
   } | ConvertTo-Json -Compress
 } catch {
@@ -260,6 +261,7 @@ try {
     omaths_count = $null
     inline_shapes_count = $null
     shapes_count = $null
+    paragraphs_count = $null
     word_com_error = $_.Exception.Message
   } | ConvertTo-Json -Compress
 } finally {
@@ -284,6 +286,7 @@ try {
             "omaths_count": None,
             "inline_shapes_count": None,
             "shapes_count": None,
+            "paragraphs_count": None,
             "word_com_error": str(exc),
         }
     if result.returncode != 0 or not result.stdout.strip():
@@ -293,6 +296,7 @@ try {
             "omaths_count": None,
             "inline_shapes_count": None,
             "shapes_count": None,
+            "paragraphs_count": None,
             "word_com_error": result.stderr.strip() or "Word COM probe failed",
         }
     try:
@@ -304,6 +308,7 @@ try {
             "omaths_count": None,
             "inline_shapes_count": None,
             "shapes_count": None,
+            "paragraphs_count": None,
             "word_com_error": str(exc),
         }
 
